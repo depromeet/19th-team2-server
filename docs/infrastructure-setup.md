@@ -7,7 +7,7 @@ AWS 개발·데모 환경을 처음 만드는 담당자를 위한 절차입니�
 ## 1. 도구·AWS 인증 준비
 
 - Terraform: 저장소의 [`.terraform-version`](../.terraform-version)에 지정된 버전. `tfenv`를 쓰면 이 파일을 읽어 같은 버전을 설치합니다.
-- AWS CLI v2
+- AWS CLI v2. 플랜 상태 확인 명령은 2.27.50 이상이 필요합니다. `aws --version`으로 확인하고 낮으면 [AWS CLI 설치·업데이트 안내](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)에 따라 업데이트합니다.
 - 인프라 관리 권한이 있는 IAM 사용자와 CLI용 액세스 키
 
 인프라 관리 권한에는 VPC·EC2·RDS·S3·IAM·SSM·Secrets Manager 구성 권한과 State S3 key·`.tflock` 접근 권한이 필요합니다.
@@ -25,9 +25,19 @@ AWS 개발·데모 환경을 처음 만드는 담당자를 위한 절차입니�
 2. 전환 조건을 막는 고객 관리형 정책 `BlockFreePlanUpgrade`를 만듭니다.
 3. 사용자 그룹을 만들어 `AdministratorAccess`와 `BlockFreePlanUpgrade`를 연결합니다.
 4. 사용자 생성 화면에서 **IAM 사용자를 생성하고 싶음**을 선택해 팀원별 IAM 사용자를 그룹에 추가합니다. Identity Center를 권장하는 선택지는 고르지 않습니다.
-5. 이후 root 사용자는 사용하지 않습니다. IAM 정책은 root 사용자를 제한하지 못합니다.
+5. 이후 root 사용자는 아래 예외 작업에만 사용합니다. IAM 정책은 root 사용자를 제한하지 못합니다.
 
 `ACCOUNT_ID`와 `GROUP_NAME`은 실제 값으로 바꿉니다. 정책 자체와 그룹 연결을 해제하는 동작도 함께 막습니다.
+
+이 정책은 실수를 막는 장치이며 계정 전체를 막지는 못합니다.
+
+- Deny는 정책이 연결된 그룹의 사용자에게만 적용됩니다. 그룹 밖의 IAM 사용자·역할과 root 사용자는 전환 조건을 실행할 수 있습니다.
+- `AdministratorAccess` 사용자는 새 IAM 사용자·역할을 만들 수 있습니다. 사람이 쓰는 새 사용자는 이 그룹에 추가하고, 관리자 권한을 주는 새 역할에는 `BlockFreePlanUpgrade`를 함께 연결합니다.
+- 전환 조건을 계정 전체에서 막는 SCP는 AWS Organizations가 필요하므로 무료 플랜에서 사용할 수 없습니다.
+
+그룹 탈퇴·그룹 삭제·보호 정책 수정은 이 정책이 막으므로 root 사용자가 처리하는 예외 작업입니다.
+IAM 사용자는 그룹에 속한 동안 삭제할 수 없으므로 팀원 사용자 삭제도 root 사용자가 그룹에서 제외한 뒤 진행합니다.
+root 작업을 바로 할 수 없다면 그룹 구성원이 해당 사용자의 콘솔 암호와 액세스 키를 먼저 삭제해 접근을 막습니다.
 
 ```json
 {
@@ -87,6 +97,7 @@ AWS 개발·데모 환경을 처음 만드는 담당자를 위한 절차입니�
 ```
 
 IAM 사용자의 **보안 자격 증명 → 액세스 키 만들기**에서 CLI용 키를 발급한 뒤 프로필을 등록합니다.
+이전 안내로 `team2-dev` SSO 프로필을 만든 적이 있다면 `~/.aws/config`의 `[profile team2-dev]`에서 `sso_`로 시작하는 줄을 먼저 지웁니다. SSO 설정이 남아 있으면 액세스 키 대신 SSO 토큰을 찾습니다.
 
 ```bash
 aws configure --profile team2-dev
