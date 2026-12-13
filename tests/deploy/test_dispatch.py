@@ -123,9 +123,15 @@ class DispatchTest(unittest.TestCase):
 
         config = '{"region":"ap-northeast-2","db_secret_arn":"secret","db_url":"jdbc:test","frontend_origin":"https://front.test","jvm_max_heap":"384m"}'
         secret = SimpleNamespace(stdout='{"username":"user","password":"never-log-me"}')
+        auth_environment = {
+            "APP_DEPLOYMENT_ENV": "dev",
+            "AUTH_JWT_SECRET_BASE64": "test-key",
+            "AUTH_JWT_ISSUER": "test-issuer",
+        }
         order = []
         with (
             patch("builtins.open", return_value=StringIO(config)) as opened,
+            patch.dict(launcher.os.environ, auth_environment, clear=True),
             patch.object(launcher.subprocess, "run", return_value=secret),
             patch.object(launcher.pwd, "getpwnam", return_value=SimpleNamespace(pw_gid=1000, pw_uid=1000)),
             patch.object(launcher.os, "setgroups", side_effect=lambda _: order.append("groups")),
@@ -137,6 +143,8 @@ class DispatchTest(unittest.TestCase):
             self.assertEqual(order, ["groups", "gid", "uid", "exec"])
             self.assertEqual(opened.call_count, 1)
             self.assertEqual(execute.call_args.args[2]["DB_PASSWORD"], "never-log-me")
+            for name, value in auth_environment.items():
+                self.assertEqual(execute.call_args.args[2][name], value)
 
 
 if __name__ == "__main__":

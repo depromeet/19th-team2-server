@@ -1,0 +1,10 @@
+[
+  {
+    "avatarId": "example_avatar",
+    "avatarUrl": "https://images.example.invalid/avatars/defaults/example_avatar-v1.webp"
+  },
+  {
+    "avatarId": "example_avatar_alt",
+    "avatarUrl": "https://images.example.invalid/avatars/defaults/example_avatar_alt-v1.webp"
+  }
+]

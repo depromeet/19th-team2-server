@@ -23,6 +23,8 @@ Docker 가 켜져 있어야 합니다. 처음 한 번 `.env.example` 을 `.env` 
 
 ```bash
 cp .env.example .env
+export APP_DEPLOYMENT_ENV=dev
+export AUTH_JWT_SECRET_BASE64="$(openssl rand -base64 32)"
 ./gradlew bootRun
 curl localhost:8080/actuator/health   # {"status":"UP"}
 ```
@@ -30,7 +32,7 @@ curl localhost:8080/actuator/health   # {"status":"UP"}
 - API 문서: http://localhost:8080/swagger-ui/index.html (JSON 은 `/v3/api-docs`)
   - 서버 주소는 상대 경로(`/`)로 고정했습니다. 비워 두면 springdoc 이 절대 URL 을 만드는데, HTTPS 프록시(Caddy) 뒤에서는 `http://` 로 잡혀 Swagger 의 요청이 막힙니다.
   - 태그(컨트롤러)와 API 는 이름 · 경로순으로 정렬합니다. (`springdoc.swagger-ui.tags-sorter` · `operations-sorter`)
-  - Swagger 접근 제한(Basic 인증)과 Authorize 버튼(JWT)은 인증을 붙일 때 함께 넣습니다.
+  - 임시 계정을 등록한 뒤 `POST /api/v1/auth/temporary-login`에 코드 원문을 보냅니다. 응답의 `result.accessToken`을 Swagger의 Authorize에 입력하면 `/api/v1/me/profile`을 호출할 수 있습니다.
 
 - `bootRun` 이 `compose.yaml` 의 PostgreSQL 컨테이너를 자동으로 띄우고 접속 정보도 자동으로 연결합니다 (`spring-boot-docker-compose`). 따로 DB 를 설치하거나 설정할 필요가 없습니다.
 - 로컬 DB 계정은 `.env` 의 `POSTGRES_DB` · `POSTGRES_USER` · `POSTGRES_PASSWORD` 로 정합니다. `compose.yaml` 에는 기본값이 없어서 `.env` 가 없으면 DB 가 뜨지 않습니다.
@@ -41,6 +43,27 @@ curl localhost:8080/actuator/health   # {"status":"UP"}
 
 IntelliJ 에서는 Project SDK 를 Eclipse Temurin 25 로 맞춥니다.
 
+## 임시 계정 등록
+
+소셜 로그인으로 전환하기 전까지 개발·테스트·운영 환경에서 임시 로그인을 제공합니다. Flyway가 적용된 해당 환경의 DB에 계정을 등록합니다. 로그인 코드는 난수로 만들고 DB에는 SHA-256 해시만 저장합니다. 아래 예시는 로컬 Docker DB에 `tester`를 등록합니다.
+
+```bash
+TEMP_LOGIN_CODE="$(openssl rand -hex 24)"
+TEMP_LOGIN_HASH="$(printf '%s' "$TEMP_LOGIN_CODE" | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
+
+docker compose exec -T postgres \
+  sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 "$@"' sh \
+  -v login_alias=tester -v login_hash="$TEMP_LOGIN_HASH" <<'SQL'
+SET TIME ZONE 'Asia/Seoul';
+INSERT INTO member_accounts (login_issuer, login_subject, temporary_code_hash, created_at, updated_at)
+VALUES ('temporary', :'login_alias', :'login_hash', LOCALTIMESTAMP, LOCALTIMESTAMP)
+ON CONFLICT (login_issuer, login_subject) DO UPDATE
+SET temporary_code_hash = EXCLUDED.temporary_code_hash, updated_at = EXCLUDED.updated_at;
+SQL
+```
+
+로그인 요청의 `code`에는 `TEMP_LOGIN_CODE`를 사용합니다. 기존 별칭으로 다시 등록하면 그 계정의 코드가 교체되고 프로필이 유지됩니다.
+
 ## 설정 파일
 
 - `src/main/resources/application.yaml`: 공통 설정
@@ -50,6 +73,7 @@ IntelliJ 에서는 Project SDK 를 Eclipse Temurin 25 로 맞춥니다.
   - `springdoc.swagger-ui`: Swagger UI 정렬 옵션
   - `app.cors.allowed-origins`: 허용할 프론트 origin 목록. 공개되는 값이라 yaml 에 바로 적습니다
 - `src/main/resources/application-prod.yaml`: 운영(RDS) 접속 정보를 환경 변수로 받습니다. `SPRING_PROFILES_ACTIVE=prod` 로 실행합니다.
+- `src/main/resources/default-avatars.json`: 기본 이미지의 `avatarId`와 공개 HTTPS 주소인 `avatarUrl`을 함께 관리합니다. `selectable: false`로 지정하면 새 배정과 선택에서 제외되고 기존 프로필에서는 계속 조회됩니다. 이 경우 JSON 항목과 이미지 파일을 함께 보관합니다. 목록 변경은 다음 서버 배포에 반영됩니다.
 
 ## 타임존
 
@@ -68,6 +92,9 @@ IntelliJ 에서는 Project SDK 를 Eclipse Temurin 25 로 맞춥니다.
 | `DB_USERNAME` | RDS 계정 | `prod` 필수 |
 | `DB_PASSWORD` | RDS 비밀번호 | `prod` 필수 |
 | `SPRING_PROFILES_ACTIVE` | 운영은 `prod` | 운영 필수 |
+| `APP_DEPLOYMENT_ENV` | `dev`·`test`·`prod` 중 하나. Spring 프로필과 별도 | 시작 시 필수 |
+| `AUTH_JWT_SECRET_BASE64` | 32바이트 이상인 서명 키를 Base64로 인코딩한 값. 환경별로 다른 키 사용 | 시작 시 필수 |
+| `AUTH_JWT_ISSUER` | JWT 발급자 | 기본값 `team2-server-${APP_DEPLOYMENT_ENV}` |
 
 ## 알아둘 것: ktlint 와 Kotlin 버전
 

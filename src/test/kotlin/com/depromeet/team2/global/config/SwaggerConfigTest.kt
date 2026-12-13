@@ -1,5 +1,6 @@
 package com.depromeet.team2.global.config
 
+import com.depromeet.team2.TestAuthConfiguration
 import com.depromeet.team2.TestcontainersConfiguration
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -14,9 +15,9 @@ import org.springframework.web.bind.annotation.RestController
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-@SpringBootTest
+@SpringBootTest(properties = ["APP_DEPLOYMENT_ENV=prod"])
 @AutoConfigureMockMvc
-@Import(SwaggerConfigTest.TestApi::class, TestcontainersConfiguration::class)
+@Import(SwaggerConfigTest.TestApi::class, TestAuthConfiguration::class, TestcontainersConfiguration::class)
 class SwaggerConfigTest {
     @Autowired
     private lateinit var mockMvc: MockMvc
@@ -26,6 +27,7 @@ class SwaggerConfigTest {
         mockMvc.get("/v3/api-docs").andExpect {
             status { isOk() }
             jsonPath("$.info.title") { value("Team2 API") }
+            jsonPath("$.components.securitySchemes.bearerAuth.scheme") { value("bearer") }
         }
     }
 

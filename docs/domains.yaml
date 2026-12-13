@@ -2,3 +2,9 @@ domains:
   global:
     description: 공통 모듈 (config · exception · payload · entity)
     dependsOn: []
+  auth:
+    description: 임시 코드 로그인 및 JWT 발급·검증
+    dependsOn: [member]
+  member:
+    description: 로그인 계정과 사용자 프로필 관리
+    dependsOn: []
