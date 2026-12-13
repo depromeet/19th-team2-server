@@ -6,24 +6,97 @@ AWS 개발·데모 환경을 처음 만드는 담당자를 위한 절차입니�
 
 ## 1. 도구·AWS 인증 준비
 
-- Terraform: 저장소의 [`.terraform-version`](../.terraform-version)에 지정된 버전
+- Terraform: 저장소의 [`.terraform-version`](../.terraform-version)에 지정된 버전. `tfenv`를 쓰면 이 파일을 읽어 같은 버전을 설치합니다.
 - AWS CLI v2
-- IAM Identity Center 사용자와 인프라 관리 역할
+- 인프라 관리 권한이 있는 IAM 사용자와 CLI용 액세스 키
 
-인프라 관리 역할에는 VPC·EC2·RDS·S3·IAM·SSM·Secrets Manager 구성 권한과 State S3 key·`.tflock` 접근 권한이 필요합니다.
+인프라 관리 권한에는 VPC·EC2·RDS·S3·IAM·SSM·Secrets Manager 구성 권한과 State S3 key·`.tflock` 접근 권한이 필요합니다.
 앱 배포용 GitHub 역할은 이후 Terraform이 별도로 생성합니다.
 
-IAM Identity Center를 사용한다면 다음 순서로 프로필을 설정합니다. 다른 임시 자격 증명 프로필이 이미 있다면 해당 프로필을 사용합니다.
+> [!WARNING]
+> AWS **무료 플랜** 계정에서는 IAM Identity Center를 활성화하지 않습니다.
+> 콘솔 기본값인 조직 인스턴스는 AWS Organizations를 함께 만들고, Organizations 가입은 계정을 **유료 플랜으로 자동 전환**합니다.
+> 전환되면 무료 플랜으로 되돌릴 수 없고 Free Tier 크레딧이 즉시 만료됩니다.
+> Control Tower 설정, AWS Artifact의 HIPAA·SEC 계약 수락도 같은 전환 조건입니다. 자세한 조건은 [AWS Free Tier 플랜 안내](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)를 참고합니다.
 
-```bash
-aws configure sso --profile team2-dev
-export AWS_PROFILE=team2-dev
-aws sso login --profile "$AWS_PROFILE"
-aws sts get-caller-identity
+무료 플랜 계정은 root 사용자로 다음을 한 번 설정합니다.
+
+1. **계정 → IAM 사용자 및 역할의 결제 정보 액세스**를 활성화합니다.
+2. 전환 조건을 막는 고객 관리형 정책 `BlockFreePlanUpgrade`를 만듭니다.
+3. 사용자 그룹을 만들어 `AdministratorAccess`와 `BlockFreePlanUpgrade`를 연결합니다.
+4. 사용자 생성 화면에서 **IAM 사용자를 생성하고 싶음**을 선택해 팀원별 IAM 사용자를 그룹에 추가합니다. Identity Center를 권장하는 선택지는 고르지 않습니다.
+5. 이후 root 사용자는 사용하지 않습니다. IAM 정책은 root 사용자를 제한하지 못합니다.
+
+`ACCOUNT_ID`와 `GROUP_NAME`은 실제 값으로 바꿉니다. 정책 자체와 그룹 연결을 해제하는 동작도 함께 막습니다.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BlockFreePlanUpgradeTriggers",
+      "Effect": "Deny",
+      "Action": [
+        "freetier:UpgradeAccountPlan",
+        "organizations:CreateOrganization",
+        "organizations:AcceptHandshake",
+        "sso:CreateInstance",
+        "controltower:CreateLandingZone",
+        "controltower:SetupLandingZone",
+        "artifact:AcceptAgreement"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ProtectThisPolicy",
+      "Effect": "Deny",
+      "Action": [
+        "iam:DeletePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion"
+      ],
+      "Resource": "arn:aws:iam::ACCOUNT_ID:policy/BlockFreePlanUpgrade"
+    },
+    {
+      "Sid": "ProtectPolicyAttachment",
+      "Effect": "Deny",
+      "Action": [
+        "iam:DetachGroupPolicy",
+        "iam:DetachUserPolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "ArnEquals": {
+          "iam:PolicyARN": "arn:aws:iam::ACCOUNT_ID:policy/BlockFreePlanUpgrade"
+        }
+      }
+    },
+    {
+      "Sid": "ProtectGroupMembership",
+      "Effect": "Deny",
+      "Action": [
+        "iam:RemoveUserFromGroup",
+        "iam:DeleteGroup"
+      ],
+      "Resource": "arn:aws:iam::ACCOUNT_ID:group/GROUP_NAME"
+    }
+  ]
+}
 ```
 
-설정 과정에서 SSO URL·SSO 리전은 계정의 값을 입력하고, 기본 AWS 리전은 `ap-northeast-2`로 지정합니다.
-마지막 명령의 `Account`가 배포할 계정인지 확인합니다. SSO 사전 준비는 [AWS 인증 설정 안내](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)를 참고합니다.
+IAM 사용자의 **보안 자격 증명 → 액세스 키 만들기**에서 CLI용 키를 발급한 뒤 프로필을 등록합니다.
+
+```bash
+aws configure --profile team2-dev
+export AWS_PROFILE=team2-dev
+aws sts get-caller-identity
+aws freetier get-account-plan-state --region us-east-1
+```
+
+기본 AWS 리전은 `ap-northeast-2`, 출력 형식은 `json`으로 지정합니다.
+`get-caller-identity`의 `Account`가 배포할 계정인지 확인하고, 무료 플랜 계정은 `accountPlanType`이 `FREE`인지 확인합니다.
 
 ## 2. 입력 파일 준비
 
@@ -42,6 +115,7 @@ cp infra/dev/backend.hcl.example infra/dev/backend.hcl
 | 고유한 State 버킷 이름 | bootstrap의 `state_bucket_name`, 두 `backend.hcl`의 `bucket`에 동일하게 |
 | 고유한 배포 버킷 이름 | dev의 `artifact_bucket_name` |
 | PostgreSQL 18.x 버전·클래스·gp3 용량 | dev의 `db_engine_version`·`db_instance_class`·`db_allocated_storage` |
+| RDS 자동 백업 보관 기간 | dev의 `db_backup_retention_period`. 기본 1일(무료 플랜 상한)이며 유료 플랜 전환 후 늘릴 수 있음 |
 | GitHub 저장소·기존 OIDC provider | dev의 `github_repository`·`existing_github_oidc_provider_arn`. 기본 저장소는 `depromeet/19th-team2-server` |
 | 도메인·HTTPS 여부 | 우선 `enable_https=false`로 시작. 실제 도메인 연결은 6단계 |
 
