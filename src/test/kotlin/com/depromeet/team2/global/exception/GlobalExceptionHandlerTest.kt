@@ -1,5 +1,6 @@
 package com.depromeet.team2.global.exception
 
+import com.depromeet.team2.TestAuthConfiguration
 import com.depromeet.team2.TestcontainersConfiguration
 import com.depromeet.team2.global.payload.ApiResponse
 import jakarta.validation.Valid
@@ -20,9 +21,9 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 
-@SpringBootTest
+@SpringBootTest(properties = ["APP_DEPLOYMENT_ENV=prod"])
 @AutoConfigureMockMvc
-@Import(GlobalExceptionHandlerTest.TestApi::class, TestcontainersConfiguration::class)
+@Import(GlobalExceptionHandlerTest.TestApi::class, TestAuthConfiguration::class, TestcontainersConfiguration::class)
 class GlobalExceptionHandlerTest {
     @Autowired
     private lateinit var mockMvc: MockMvc

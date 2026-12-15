@@ -33,3 +33,4 @@
 | 2026-11-22 | JDK 공급자는 Eclipse Temurin | 로컬 Gradle toolchain·GitHub Actions·EC2의 JDK 공급자를 통일 | 확정 |
 | 2026-11-22 | PostgreSQL 18 버전 사용 | RDS 에서 18 지원 확인 (PR #2 리뷰) | 확정 |
 | 2026-11-22 | API 문서는 Swagger (springdoc) | 코드에서 문서를 생성해 API 와 문서가 어긋나지 않게. FE 와 최종 확인 예정. 인증을 붙일 때 운영의 Swagger 경로 접근을 막음 | 확정 |
+| 2026-12-15 | REST 컨트롤러에 `@Tag`, 요청 메서드에 `@Operation` 요약 작성 | 앱 개발자가 Swagger에서 API를 기능별로 찾고 호출 목적을 확인할 수 있게 함. ArchUnit으로 누락 검사 | 확정 |

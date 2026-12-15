@@ -14,18 +14,48 @@ import com.tngtech.archunit.lang.ConditionEvents
 import com.tngtech.archunit.lang.SimpleConditionEvent
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.persistence.Entity
 import org.junit.jupiter.api.Test
 import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Controller
 import org.springframework.stereotype.Service
+import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import kotlin.test.assertTrue
 
 class ArchitectureTest {
     private val classes: JavaClasses =
         ClassFileImporter()
             .withImportOption(ImportOption.DoNotIncludeTests())
             .importPackages("com.depromeet.team2")
+
+    @Test
+    fun `REST Controller 는 Swagger 태그와 요청 메서드 요약을 제공한다`() {
+        val controllers = classes.filter { it.isAnnotatedWith(RestController::class.java) }
+        val missingTags =
+            controllers.filter { controller ->
+                val tag = controller.tryGetAnnotationOfType(Tag::class.java).orElse(null)
+                tag?.name.isNullOrBlank()
+            }
+        val missingSummaries =
+            controllers
+                .flatMap { it.methods }
+                .filter { method ->
+                    method.isAnnotatedWith(RequestMapping::class.java) ||
+                        method.isMetaAnnotatedWith(RequestMapping::class.java)
+                }.filter { method ->
+                    val operation = method.tryGetAnnotationOfType(Operation::class.java).orElse(null)
+                    operation?.summary.isNullOrBlank()
+                }
+
+        assertTrue(
+            missingTags.isEmpty() && missingSummaries.isEmpty(),
+            "@Tag(name = ...) 누락: ${missingTags.map { it.name }}\n" +
+                "@Operation(summary = ...) 누락: ${missingSummaries.map { it.fullName }}",
+        )
+    }
 
     @Test
     fun `Controller 는 DTO 만 반환한다`() {

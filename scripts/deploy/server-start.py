@@ -30,6 +30,7 @@ def main():
         timeout=60,
     )
     secret = json.loads(result.stdout)
+    auth_variables = ("APP_DEPLOYMENT_ENV", "AUTH_JWT_SECRET_BASE64", "AUTH_JWT_ISSUER")
     environment = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
@@ -38,6 +39,7 @@ def main():
         "DB_URL": config["db_url"],
         "DB_USERNAME": secret["username"],
         "DB_PASSWORD": secret["password"],
+        **{name: os.environ[name] for name in auth_variables if name in os.environ},
         "SPRING_APPLICATION_JSON": json.dumps(
             {
                 "server": {"address": "127.0.0.1", "port": 8080},

@@ -1,5 +1,6 @@
 package com.depromeet.team2.global.config
 
+import com.depromeet.team2.TestAuthConfiguration
 import com.depromeet.team2.TestcontainersConfiguration
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -12,9 +13,9 @@ import org.springframework.test.web.servlet.options
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 
-@SpringBootTest
+@SpringBootTest(properties = ["APP_DEPLOYMENT_ENV=prod"])
 @AutoConfigureMockMvc
-@Import(CorsConfigTest.TestApi::class, TestcontainersConfiguration::class)
+@Import(CorsConfigTest.TestApi::class, TestAuthConfiguration::class, TestcontainersConfiguration::class)
 class CorsConfigTest {
     @Autowired
     private lateinit var mockMvc: MockMvc

@@ -1,5 +1,6 @@
 package com.depromeet.team2.global.config
 
+import com.depromeet.team2.TestAuthConfiguration
 import com.depromeet.team2.TestcontainersConfiguration
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -14,9 +15,9 @@ import org.springframework.web.bind.annotation.RestController
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-@SpringBootTest
+@SpringBootTest(properties = ["APP_DEPLOYMENT_ENV=prod"])
 @AutoConfigureMockMvc
-@Import(SwaggerConfigTest.TestApi::class, TestcontainersConfiguration::class)
+@Import(SwaggerConfigTest.TestApi::class, TestAuthConfiguration::class, TestcontainersConfiguration::class)
 class SwaggerConfigTest {
     @Autowired
     private lateinit var mockMvc: MockMvc
@@ -26,6 +27,28 @@ class SwaggerConfigTest {
         mockMvc.get("/v3/api-docs").andExpect {
             status { isOk() }
             jsonPath("$.info.title") { value("Team2 API") }
+            jsonPath("$.components.securitySchemes.bearerAuth.scheme") { value("bearer") }
+        }
+    }
+
+    @Test
+    fun `인증과 프로필 API 문서에 태그와 요약 및 생성 응답을 제공한다`() {
+        val login = "$.paths['/api/v1/auth/temporary-login'].post"
+        val profile = "$.paths['/api/v1/me/profile']"
+        mockMvc.get("/v3/api-docs").andExpect {
+            status { isOk() }
+            jsonPath("$login.tags[0]") { value("인증") }
+            jsonPath("$login.summary") { value("임시 코드로 로그인") }
+            jsonPath("$profile.get.tags[0]") { value("회원 프로필") }
+            jsonPath("$profile.get.summary") { value("내 프로필 조회") }
+            jsonPath("$profile.post.summary") { value("내 프로필 생성") }
+            jsonPath("$profile.patch.summary") { value("내 프로필 수정") }
+            jsonPath("$profile.post.responses['200'].content") { exists() }
+            jsonPath("$profile.post.responses['201'].content") { exists() }
+            jsonPath("$profile.post.responses['201'].headers.Location") { exists() }
+            jsonPath("$profile.post.responses['409'].content['application/json'].schema['\$ref']") {
+                value("#/components/schemas/ErrorResponse")
+            }
         }
     }
 

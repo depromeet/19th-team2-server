@@ -88,6 +88,10 @@ EC2·GitHub 배포 역할에는 State 접근 권한을 부여하지 않습니다
 `develop`·`main` 대상 PR과 두 브랜치 push는 CI를 실행하고, `develop` push·수동 실행만 CI 통과 및 `DEV_DEPLOY_ENABLED=true` 조건으로 개발 배포를 실행합니다.
 Terraform의 실제 변경은 담당자가 로컬에서 검토·적용합니다.
 
+JAR을 배포하기 전에 EC2의 앱 서비스에 `APP_DEPLOYMENT_ENV`와 환경별 `AUTH_JWT_SECRET_BASE64`를 주입합니다.
+개발·데모에는 `dev`, 운영에는 `prod`를 사용합니다. 실행 스크립트가 두 변수를 JVM에 전달합니다.
+앱을 시작해 Flyway를 적용한 뒤 [임시 계정 등록](development.md#임시-계정-등록)의 SQL을 해당 환경의 DB에서 실행합니다.
+
 EC2의 JAR 릴리스는 `release_retention_count`로 보관 개수를 정하며 기본값은 5개입니다.
 `infra/dev/terraform.tfvars`에서 3 이상의 정수로 바꿀 수 있습니다.
 배포 성공·실패 또는 복구 후 실행본(`current`)과 복구 대상(`previous`·`last-successful`)을 우선 보존하고,

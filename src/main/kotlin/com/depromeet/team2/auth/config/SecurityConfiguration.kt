@@ -1,0 +1,59 @@
+package com.depromeet.team2.auth.config
+
+import com.depromeet.team2.auth.exception.AuthErrorCode
+import com.depromeet.team2.global.payload.ErrorResponse
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.security.config.Customizer
+import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.config.http.SessionCreationPolicy
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver
+import org.springframework.security.web.AuthenticationEntryPoint
+import org.springframework.security.web.SecurityFilterChain
+import tools.jackson.databind.ObjectMapper
+
+internal const val TEMPORARY_LOGIN_PATH = "/api/v1/auth/temporary-login"
+
+@Configuration(proxyBeanMethods = false)
+class SecurityConfiguration(
+    private val mapper: ObjectMapper,
+) {
+    @Bean
+    fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
+        val entryPoint = authenticationEntryPoint()
+        val bearerTokens = DefaultBearerTokenResolver()
+
+        return http
+            .securityMatcher("/api/v1/**")
+            .cors(Customizer.withDefaults())
+            .csrf { it.disable() }
+            .requestCache { it.disable() }
+            .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
+            .authorizeHttpRequests {
+                it.requestMatchers(TEMPORARY_LOGIN_PATH).permitAll()
+                it.anyRequest().authenticated()
+            }.exceptionHandling { it.authenticationEntryPoint(entryPoint) }
+            .oauth2ResourceServer {
+                it.bearerTokenResolver { request ->
+                    if (request.requestURI.removePrefix(request.contextPath) == TEMPORARY_LOGIN_PATH) {
+                        null
+                    } else {
+                        bearerTokens.resolve(request)
+                    }
+                }
+                it.jwt(Customizer.withDefaults())
+                it.authenticationEntryPoint(entryPoint)
+            }.build()
+    }
+
+    private fun authenticationEntryPoint() =
+        AuthenticationEntryPoint { _, response, _ ->
+            val code = AuthErrorCode.AUTH_UNAUTHENTICATED
+            response.status = code.status.value()
+            response.contentType = MediaType.APPLICATION_JSON_VALUE
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+            mapper.writeValue(response.outputStream, ErrorResponse.of(code))
+        }
+}

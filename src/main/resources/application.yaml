@@ -15,6 +15,10 @@ springdoc:
     operations-sorter: alpha
 
 app:
+  deployment-env: ${APP_DEPLOYMENT_ENV}
+  auth:
+    jwt-secret-base64: ${AUTH_JWT_SECRET_BASE64:}
+    issuer: ${AUTH_JWT_ISSUER:team2-server-${app.deployment-env}}
   cors:
     allowed-origins:
       - http://localhost:3000
