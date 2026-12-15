@@ -33,6 +33,7 @@
 - `main` · `develop` 에 직접 push 하지 않습니다. 이슈 → 브랜치 → PR 순서로 작업합니다.
 - 커밋 · PR 제목은 `Type: [도메인] 내용` 형식입니다. ([git.md](docs/conventions/git.md))
 - Controller 는 DTO 만, Service 는 엔티티를 반환하지 않습니다. `*Service.kt` 안에 data class 를 두지 않습니다. (ArchUnit 테스트로 검사, [code.md](docs/conventions/code.md#반환-타입--dto))
+- REST API를 추가할 때 컨트롤러의 `@Tag`와 요청 메서드의 `@Operation`을 작성합니다. (ArchUnit 테스트로 검사, [code.md](docs/conventions/code.md#api-문서))
 - 다른 도메인에는 `service` · `dto` 만 씁니다. 다른 도메인 엔티티는 ID 로만 참조하고, 도메인 간 순환 의존을 만들지 않습니다. (Spring Modulith 로 검사, [architecture.md](docs/architecture.md#도메인-경계-spring-modulith))
 - 도메인을 추가하거나 도메인 간 의존을 바꾸면 `docs/domains.yaml` 을 먼저 고치고, 다시 만들어진 `docs/domain-impact.md` 를 함께 커밋합니다.
 - 응답은 `ApiResponse` 로 감싸고, 예외는 도메인별 `{Domain}ErrorCode` + `object` 싱글톤 예외로 만듭니다. ([code.md](docs/conventions/code.md#응답--예외))
