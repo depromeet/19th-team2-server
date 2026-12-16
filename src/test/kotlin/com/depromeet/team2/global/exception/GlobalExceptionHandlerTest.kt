@@ -32,7 +32,8 @@ class GlobalExceptionHandlerTest {
     fun `성공 응답은 공통 형식으로 감싼다`() {
         mockMvc.get("/test/ok").andExpect {
             status { isOk() }
-            jsonPath("$.isSuccess") { value(true) }
+            jsonPath("$.success") { value(true) }
+            jsonPath("$.isSuccess") { doesNotExist() }
             jsonPath("$.code") { value("OK") }
             jsonPath("$.result.name") { value("abel") }
         }
@@ -42,7 +43,8 @@ class GlobalExceptionHandlerTest {
     fun `싱글톤 비즈니스 예외는 에러 코드대로 응답한다`() {
         mockMvc.get("/test/business").andExpect {
             status { isNotFound() }
-            jsonPath("$.isSuccess") { value(false) }
+            jsonPath("$.success") { value(false) }
+            jsonPath("$.isSuccess") { doesNotExist() }
             jsonPath("$.code") { value("TEST_NOT_FOUND") }
             jsonPath("$.detail") { doesNotExist() }
         }

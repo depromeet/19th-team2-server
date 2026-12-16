@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.web.HttpMediaTypeNotSupportedException
 import org.springframework.web.HttpRequestMethodNotSupportedException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.MissingServletRequestParameterException
@@ -14,6 +15,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.multipart.MaxUploadSizeExceededException
+import org.springframework.web.multipart.support.MissingServletRequestPartException
 import org.springframework.web.servlet.NoHandlerFoundException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 import tools.jackson.databind.exc.MismatchedInputException
@@ -24,6 +27,9 @@ class GlobalExceptionHandler {
 
     @ExceptionHandler(CodeException::class)
     fun handleCode(e: CodeException): ResponseEntity<ErrorResponse> = respond(e.errorCode)
+
+    @ExceptionHandler(InvalidRequestException::class)
+    fun handleInvalidRequest(e: InvalidRequestException) = respond(e.errorCode, fieldErrors = listOf(e.fieldError))
 
     @ExceptionHandler(DynamicException::class)
     fun handleDynamic(e: DynamicException) = respond(e.errorCode, detail = e.detail, cause = e)
@@ -67,6 +73,19 @@ class GlobalExceptionHandler {
             CommonErrorCode.COMMON_INVALID_REQUEST,
             fieldErrors = listOf(FieldErrorResponse(e.parameterName, "필수 파라미터가 누락되었습니다.")),
         )
+
+    @ExceptionHandler(MissingServletRequestPartException::class)
+    fun handleMissingPart(e: MissingServletRequestPartException) =
+        respond(
+            CommonErrorCode.COMMON_INVALID_REQUEST,
+            fieldErrors = listOf(FieldErrorResponse(e.requestPartName, "필수 파일이 누락되었습니다.")),
+        )
+
+    @ExceptionHandler(MaxUploadSizeExceededException::class)
+    fun handleUploadTooLarge() = respond(CommonErrorCode.COMMON_PAYLOAD_TOO_LARGE)
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException::class)
+    fun handleUnsupportedMediaType() = respond(CommonErrorCode.COMMON_UNSUPPORTED_MEDIA_TYPE)
 
     @ExceptionHandler(MethodArgumentTypeMismatchException::class)
     fun handleTypeMismatch(e: MethodArgumentTypeMismatchException) =

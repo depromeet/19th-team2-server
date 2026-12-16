@@ -44,6 +44,7 @@
 - 요청을 처리하는 각 메서드에 `@Operation(summary = "...")`을 달아 Swagger 목록에 표시할 동작을 한 줄로 설명합니다.
 - 자동 생성으로 드러나지 않는 응답 상태와 조건은 `@ApiResponse`에 명시합니다. 예를 들어 프로필 생성의 최초 요청과 동일한 시급의 재요청은 각각 `201`과 `200`으로 문서화합니다.
 - `ArchitectureTest`가 태그 이름과 동작 요약을 검사합니다. 둘 중 하나가 빠지면 `./gradlew build`가 실패합니다.
+- JSON의 Boolean 필드는 `enabled`, `completed`, `success`처럼 상태가 드러나는 이름을 쓰고 `is` 접두사를 생략합니다.
 
 ## 응답 · 예외
 
@@ -61,11 +62,12 @@ fun delete(): ResponseEntity<ApiResponse<Unit>> = ApiResponse.ok()
 ```
 
 ```json
-{ "isSuccess": true, "code": "OK", "message": "요청에 성공했습니다.", "result": { ... }, "timestamp": "..." }
-{ "isSuccess": false, "code": "MEMBER_NOT_FOUND", "message": "...", "detail": "...", "fieldErrors": [ ... ], "timestamp": "..." }
+{ "success": true, "code": "OK", "message": "요청에 성공했습니다.", "result": { ... }, "timestamp": "2026-12-16T13:00:46.520Z" }
+{ "success": false, "code": "MEMBER_NOT_FOUND", "message": "...", "detail": "...", "fieldErrors": [ ... ], "timestamp": "2026-12-16T13:00:46.520Z" }
 ```
 
 - 페이지 조회는 `Page` 를 그대로 내보내지 않고 `PageResponse.from(page)` 로 감쌉니다.
+- 성공·오류 응답의 공통 `timestamp`는 UTC로 반환합니다. 밀리초 세 자리와 `Z`를 포함합니다.
 - 성공 코드는 `OK` · `CREATED` 두 개만 씁니다. API 마다 성공 코드를 만들지 않습니다.
 
 **에러 코드**: 도메인마다 `{Domain}ErrorCode` enum 을 만들고 `ErrorCode` 를 구현합니다.

@@ -24,10 +24,18 @@ class SwaggerConfigTest {
 
     @Test
     fun `API 문서 JSON 을 내려준다`() {
+        val profile = "$.components.schemas.ApiResponseMemberProfileResponse.properties"
+        val error = "$.components.schemas.ErrorResponse.properties"
         mockMvc.get("/v3/api-docs").andExpect {
             status { isOk() }
             jsonPath("$.info.title") { value("Team2 API") }
             jsonPath("$.components.securitySchemes.bearerAuth.scheme") { value("bearer") }
+            jsonPath("$profile.success.type") { value("boolean") }
+            jsonPath("$profile.isSuccess") { doesNotExist() }
+            jsonPath("$error.success.type") { value("boolean") }
+            jsonPath("$error.isSuccess") { doesNotExist() }
+            jsonPath("$profile.timestamp.example") { value("2026-12-16T13:00:46.520Z") }
+            jsonPath("$error.timestamp.example") { value("2026-12-16T13:00:46.520Z") }
         }
     }
 
@@ -62,6 +70,35 @@ class SwaggerConfigTest {
         val paths = listOf("/test/swagger/a", "/test/swagger/b")
         paths.forEach { assertTrue(body.contains("\"$it\":"), "$it 가 API 문서에 없습니다") }
         assertEquals(paths, paths.sortedBy { body.indexOf("\"$it\":") })
+    }
+
+    @Test
+    fun `신규 API 문서에 파일 업로드와 재요청 응답을 제공한다`() {
+        val upload = "$.paths['/api/v1/me/profile/avatar'].post"
+        val restrictions = "$.paths['/api/v1/me/app-restrictions'].post"
+        val attempts = "$.paths['/api/v1/me/mission-attempts'].post"
+        mockMvc.get("/v3/api-docs").andExpect {
+            status { isOk() }
+            jsonPath("$upload.requestBody.content['multipart/form-data'].schema.properties.image.format") {
+                value("binary")
+            }
+            jsonPath("$restrictions.responses['200'].content") { exists() }
+            jsonPath("$restrictions.responses['201'].content") { exists() }
+            jsonPath("$attempts.responses['200'].content") { exists() }
+            jsonPath("$attempts.responses['201'].content") { exists() }
+        }
+    }
+
+    @Test
+    fun `전체 미션 경로와 선택적 집계 시간대 기본값을 문서화한다`() {
+        val parameter = "$.paths['/api/v1/me/activity-counts'].get.parameters[0]"
+        mockMvc.get("/v3/api-docs").andExpect {
+            status { isOk() }
+            jsonPath("$.paths['/api/v1/missions'].get.summary") { value("전체 미션 목록 조회") }
+            jsonPath("$parameter.name") { value("timeZone") }
+            jsonPath("$parameter.required") { value(false) }
+            jsonPath("$parameter.schema.default") { value("Asia/Seoul") }
+        }
     }
 
     @Test

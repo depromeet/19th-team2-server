@@ -74,11 +74,13 @@ SQL
   - `app.cors.allowed-origins`: 허용할 프론트 origin 목록. 공개되는 값이라 yaml 에 바로 적습니다
 - `src/main/resources/application-prod.yaml`: 운영(RDS) 접속 정보를 환경 변수로 받습니다. `SPRING_PROFILES_ACTIVE=prod` 로 실행합니다.
 - `src/main/resources/default-avatars.json`: 기본 이미지의 `avatarId`와 공개 HTTPS 주소인 `avatarUrl`을 함께 관리합니다. `selectable: false`로 지정하면 새 배정과 선택에서 제외되고 기존 프로필에서는 계속 조회됩니다. 이 경우 JSON 항목과 이미지 파일을 함께 보관합니다. 목록 변경은 다음 서버 배포에 반영됩니다.
+- `src/main/resources/missions.json`: 공통 미션의 `missionId`·`title`·`description`을 관리합니다. 로그인한 앱은 프로필 생성 전에도 `GET /api/v1/missions`에서 파일 순서대로 전체 목록을 조회할 수 있습니다. 프로필 생성 후에는 `GET /api/v1/me/mission-settings`의 `disabledMissionIds`로 각 미션의 상태를 표시합니다. 서버는 같은 카탈로그로 설정 변경과 신규 수행 기록의 ID를 검증합니다. 예시 목록을 교체하면 다음 서버 배포에 반영됩니다.
 
 ## 타임존
 
 서버 시각은 `Asia/Seoul` 로 고정합니다. AWS 기본 타임존이 UTC 여도 `LocalDateTime.now()` · 로그 시각이 한국 시간이 되게 하기 위해서입니다.
 
+- `GET /api/v1/me/activity-counts`의 `timeZone`을 생략하면 `Asia/Seoul`을 사용합니다. IANA 시간대를 지정하면 해당 시간대의 오늘을 집계합니다.
 - 실행: `Team2ServerApplication.kt` 의 `main()` 에서 Spring 을 띄우기 전에 고정합니다.
 - 테스트: 테스트는 `main()` 을 거치지 않아서 `build.gradle.kts` 의 테스트 설정에 `-Duser.timezone=Asia/Seoul` 을 따로 줍니다. 중복처럼 보여도 지우지 않습니다.
 
@@ -95,6 +97,21 @@ SQL
 | `APP_DEPLOYMENT_ENV` | `dev`·`test`·`prod` 중 하나. Spring 프로필과 별도 | 시작 시 필수 |
 | `AUTH_JWT_SECRET_BASE64` | 32바이트 이상인 서명 키를 Base64로 인코딩한 값. 환경별로 다른 키 사용 | 시작 시 필수 |
 | `AUTH_JWT_ISSUER` | JWT 발급자 | 기본값 `team2-server-${APP_DEPLOYMENT_ENV}` |
+
+## 프로필 사진 저장소 연결
+
+기본 이미지 목록은 `GET /api/v1/profile-avatars`에서 조회합니다. 사진 저장소를 연결한 환경에서는 `POST /api/v1/me/profile/avatar`의 multipart `image` 필드에 긴 변 1,024px 이하, 5MB 이하의 JPEG 한 장을 보냅니다. 업로드 저장소를 켜지 않은 환경은 유효한 업로드 요청에 `503 MEMBER_AVATAR_STORAGE_UNAVAILABLE`을 반환합니다.
+
+| 환경 변수 | 값 |
+|---|---|
+| `AVATAR_UPLOADS_ENABLED` | AWS 이미지 저장소를 연결할 때 `true` |
+| `AVATAR_AWS_REGION` | S3 버킷과 Parameter Store의 AWS 리전 |
+| `AVATAR_UPLOADS_BUCKET` | 비공개 이미지 S3 버킷 이름 |
+| `AVATAR_IMAGE_BASE_URL` | CloudFront 배포의 HTTPS 주소 |
+| `AVATAR_CLOUDFRONT_PUBLIC_KEY_ID` | 업로드 경로에 연결한 신뢰 키 그룹의 공개 키 ID |
+| `AVATAR_SIGNING_KEY_PARAMETER` | RSA-2048 개인 키의 PKCS#8 DER를 Base64로 인코딩해 저장한 Parameter Store `SecureString` 이름 |
+
+배포 시 JVM에 위 설정을 전달하세요. 서버는 실행 역할로 지정한 SSM 파라미터를 시작할 때 읽습니다. 실행 역할에는 해당 파라미터의 `ssm:GetParameter`, `avatars/uploads/` 아래 객체의 쓰기·삭제와 해당 접두사의 버킷 목록 권한이 필요합니다. CloudFront는 OAC로 비공개 버킷을 읽고, `/avatars/uploads/*` 경로에 신뢰 키 그룹을 연결해 서명 조회를 요구하고 캐싱을 끕니다. [S3 원본 접근 제어](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) · [CloudFront 서명 URL](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-signed-urls.html)
 
 ## 알아둘 것: ktlint 와 Kotlin 버전
 

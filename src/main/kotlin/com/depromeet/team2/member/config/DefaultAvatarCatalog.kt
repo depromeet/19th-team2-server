@@ -18,7 +18,9 @@ class DefaultAvatarCatalog(
             val byId = avatars.associateBy { it.avatarId }
             require(byId.size == avatars.size) { "Default avatar IDs must be unique" }
             avatars.forEach { avatar ->
-                require(AVATAR_ID.matches(avatar.avatarId)) { "Invalid default avatar ID" }
+                require(AVATAR_ID.matches(avatar.avatarId) && !avatar.avatarId.startsWith("upload_")) {
+                    "Invalid default avatar ID"
+                }
                 val url = avatar.avatarUrl
                 require(url.scheme == "https" && url.host != null && url.userInfo == null) {
                     "Default avatar URLs must be absolute HTTPS URLs without user credentials"
