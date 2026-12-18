@@ -19,7 +19,7 @@ resource "aws_db_instance" "database" {
   availability_zone           = data.aws_availability_zones.available.names[0]
   publicly_accessible         = false
   multi_az                    = false
-  backup_retention_period     = 7
+  backup_retention_period     = var.db_backup_retention_period
   backup_window               = "18:00-19:00"
   maintenance_window          = "sat:19:00-sat:20:00"
   auto_minor_version_upgrade  = false

@@ -96,6 +96,15 @@ variable "db_allocated_storage" {
   }
 }
 
+variable "db_backup_retention_period" {
+  type    = number
+  default = 1
+  validation {
+    condition     = var.db_backup_retention_period >= 1 && var.db_backup_retention_period <= 35 && floor(var.db_backup_retention_period) == var.db_backup_retention_period
+    error_message = "RDS 자동 백업 보관 기간은 1~35 사이의 정수 일수로 입력하세요. AWS 무료 플랜 계정은 1일까지만 허용됩니다."
+  }
+}
+
 variable "enable_https" {
   type    = bool
   default = false

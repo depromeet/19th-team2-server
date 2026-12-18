@@ -47,7 +47,7 @@ infra/
 |----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | EC2      | ARM64 Amazon Linux 2023, Eclipse Temurin JDK 25, `t4g.micro`, 암호화된 gp3 8GiB, 고정 IP. JVM heap 상한 `384m`, CPU credit은 Standard 모드. `t4g.small`도 입력값으로 허용 |
 | 네트워크 | VPC `10.20.0.0/16`, EC2용 퍼블릭 서브넷 하나, 서로 다른 AZ의 DB용 프라이빗 서브넷 둘. 외부 인바운드는 80·443, DB 5432는 EC2 보안 그룹에서만 허용                          |
-| RDS      | PostgreSQL 18.x, Single-AZ, 암호화된 gp3, DB 이름 `team2`. 백업 7일·삭제 보호·최종 스냅샷 사용, 자동 마이너 업그레이드 비활성화. 버전·클래스·용량은 입력값으로 지정       |
+| RDS      | PostgreSQL 18.x, Single-AZ, 암호화된 gp3, DB 이름 `team2`. 백업 1일(무료 플랜 상한, 입력값으로 변경 가능)·삭제 보호·최종 스냅샷 사용, 자동 마이너 업그레이드 비활성화. 버전·클래스·용량·백업 보관 기간은 입력값으로 지정 |
 | DB 인증  | RDS가 관리 계정 비밀번호를 생성해 Secrets Manager에 저장. 자동 회전 비활성화. 앱 시작마다 조회해 환경 변수로 전달하고 `team2` 사용자로 JVM 실행                           |
 | HTTPS·앱 | `enable_https=true`일 때 Caddy가 인증서를 관리하고 `127.0.0.1:8080`으로 프록시. Spring은 `prod` 프로필을 사용하며 프론트 origin은 `SPRING_APPLICATION_JSON`으로 주입      |
 | S3       | State용 버킷과 배포 JAR용 버킷 분리. 모두 비공개·암호화·버전 관리·TLS 접근 정책 적용. State 버킷에는 `prevent_destroy` 적용                                               |
@@ -102,11 +102,10 @@ Terraform은 `m`·`g` 단위를 환산해 검사합니다. `128m`·`384m`·`1g`�
 
 ## 로컬에서 인프라 변경 반영
 
-최초 설정이 완료된 환경에서 저장소 루트 기준으로 실행합니다. 인증 명령은 IAM Identity Center의 `team2-dev` 프로필 기준입니다.
+최초 설정이 완료된 환경에서 저장소 루트 기준으로 실행합니다. 인증 명령은 [최초 세팅 1단계](infrastructure-setup.md#1-도구aws-인증-준비)에서 등록한 `team2-dev` 프로필 기준입니다.
 
 ```bash
 export AWS_PROFILE=team2-dev
-aws sso login --profile "$AWS_PROFILE"
 aws sts get-caller-identity
 
 terraform fmt -recursive infra
