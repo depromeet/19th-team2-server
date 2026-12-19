@@ -214,14 +214,21 @@ class KakaoLoginFlowTest {
 
     @Test
     fun `카카오 토큰이 유효하지 않거나 다른 앱 토큰이면 401, 카카오 장애면 502 를 주고 계정을 만들지 않는다`() {
-        val rejected = mapOf(EXPIRED_TOKEN to "AUTH_KAKAO_INVALID_TOKEN", OTHER_APP_TOKEN to "AUTH_KAKAO_APP_MISMATCH")
+        val rejected =
+            mapOf(
+                EXPIRED_TOKEN to "AUTH_KAKAO_INVALID_TOKEN",
+                "bad-format" to "AUTH_KAKAO_INVALID_TOKEN",
+                OTHER_APP_TOKEN to "AUTH_KAKAO_APP_MISMATCH",
+            )
         rejected.forEach { (token, code) ->
             loginRequest(token).andExpect {
                 status { isUnauthorized() }
                 jsonPath("$.code") { value(code) }
             }
         }
-        listOf(KAKAO_DOWN_TOKEN, KAKAO_TIMEOUT_TOKEN).forEach { token ->
+        val unavailable =
+            listOf(KAKAO_DOWN_TOKEN, KAKAO_TIMEOUT_TOKEN, "kakao-internal", "kakao-maintenance", "kakao-quota")
+        unavailable.forEach { token ->
             loginRequest(token).andExpect {
                 status { isBadGateway() }
                 jsonPath("$.code") { value("AUTH_KAKAO_UNAVAILABLE") }
@@ -353,19 +360,34 @@ class KakaoLoginFlowTest {
 
                         token == KAKAO_TIMEOUT_TOKEN -> throw ResourceAccessException("Read timed out")
 
-                        else -> throw HttpClientErrorException.create(
-                            HttpStatus.UNAUTHORIZED,
-                            "Unauthorized",
-                            HttpHeaders(),
-                            ByteArray(0),
-                            null,
+                        token in KAKAO_400_CODES -> throw kakaoError(
+                            HttpStatus.BAD_REQUEST,
+                            KAKAO_400_CODES.getValue(token),
                         )
+
+                        else -> throw kakaoError(HttpStatus.UNAUTHORIZED, -401)
                     }
                 }
             }
     }
 
     companion object {
+        /** 카카오 에러 응답 `{"code": ..., "msg": ...}` 를 실제 RestClient 처럼 본문에 담아 던진다. */
+        private fun kakaoError(
+            status: HttpStatus,
+            code: Int,
+        ) = HttpClientErrorException.create(
+            status,
+            status.reasonPhrase,
+            HttpHeaders(),
+            """{"code":$code,"msg":"error"}""".toByteArray(),
+            Charsets.UTF_8,
+        )
+
+        /** HTTP 400 으로 오는 카카오 에러: -2 는 토큰 형식 오류, -1 · -7 · -10 은 카카오 쪽 일시 문제 */
+        private val KAKAO_400_CODES =
+            mapOf("bad-format" to -2, "kakao-internal" to -1, "kakao-maintenance" to -7, "kakao-quota" to -10)
+
         private const val KAKAO_LOGIN = "/api/v1/auth/login/kakao"
         private const val REISSUE = "/api/v1/auth/reissue"
         private const val LOGOUT = "/api/v1/auth/logout"

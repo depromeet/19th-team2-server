@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClient
 import java.net.URI
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class KakaoApiClientTest {
     private val builder = RestClient.builder()
@@ -50,5 +51,19 @@ class KakaoApiClientTest {
             )
 
         assertFailsWith<HttpClientErrorException.Unauthorized> { client.getAccessTokenInfo("Bearer expired") }
+    }
+
+    @Test
+    fun `카카오가 400 으로 내부 장애를 주면 응답 본문의 code 를 읽을 수 있다`() {
+        server
+            .expect(requestTo("https://kapi.kakao.com/v1/user/access_token_info"))
+            .andRespond(
+                withStatus(HttpStatus.BAD_REQUEST)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"msg":"internal error","code":-1}"""),
+            )
+
+        val error = assertFailsWith<HttpClientErrorException.BadRequest> { client.getAccessTokenInfo("Bearer token") }
+        assertTrue(error.responseBodyAsString.contains("\"code\":-1"))
     }
 }

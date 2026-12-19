@@ -98,7 +98,7 @@ SQL
 - 프로필 이미지 미참조 업로드 정리 작업은 UTC 기준 매일 18:30(한국 시각 다음 날 03:30)에 실행합니다.
 - 실행: `Team2ServerApplication.kt` 의 `main()` 에서 Spring 을 띄우기 전에 고정합니다.
 - 테스트: 테스트는 `main()`을 거치지 않으므로 `build.gradle.kts`에서 `-Duser.timezone=UTC`를 지정합니다.
-- 기존 `created_at`·`updated_at`(`TIMESTAMP WITHOUT TIME ZONE`)은 `V7` 마이그레이션이 KST 로 해석해 `TIMESTAMPTZ` 로 옮깁니다.
+- 기존 `created_at`·`updated_at`(`TIMESTAMP WITHOUT TIME ZONE`)은 `V7` 이 `TIMESTAMPTZ` 로 바꿉니다. 운영 DB 에는 기존 데이터가 없어 값 보정은 하지 않습니다. 로컬 DB 는 `docker compose down -v` 로 정리한 뒤 실행합니다.
 
 ## 환경 변수
 

@@ -9,9 +9,11 @@ import com.depromeet.team2.auth.exception.KakaoInvalidTokenException
 import com.depromeet.team2.global.exception.DynamicException
 import com.depromeet.team2.member.service.MemberAccountService
 import com.depromeet.team2.member.service.MemberProfileService
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClientException
+import tools.jackson.databind.ObjectMapper
 
 /**
  * 앱이 카카오 SDK 로그인으로 받은 "카카오" access token 으로 로그인하고, 우리 서버의 access · refresh token(JWT)을 발급한다.
@@ -25,6 +27,7 @@ class KakaoLoginService(
     private val accounts: MemberAccountService,
     private val profiles: MemberProfileService,
     private val tokens: AuthTokenService,
+    private val mapper: ObjectMapper,
 ) {
     fun login(kakaoAccessToken: String): KakaoLoginResponse {
         val kakaoId = verify(kakaoAccessToken)
@@ -36,11 +39,11 @@ class KakaoLoginService(
         val info =
             try {
                 kakao.getAccessTokenInfo("Bearer $kakaoAccessToken")
-            } catch (_: HttpClientErrorException) {
-                throw KakaoInvalidTokenException
+            } catch (e: HttpClientErrorException) {
+                if (isInvalidToken(e)) throw KakaoInvalidTokenException
+                throw kakaoUnavailable(e, "카카오 응답 ${e.statusCode.value()} code=${kakaoErrorCode(e)}")
             } catch (e: RestClientException) {
-                // 카카오 장애 · 시간 초과는 원인을 로그에 남기려고 cause 를 담는다. (5xx 라 응답에는 공통 메시지만 나감)
-                throw DynamicException(AuthErrorCode.AUTH_KAKAO_UNAVAILABLE, detail = "카카오 토큰 정보 조회 실패", cause = e)
+                throw kakaoUnavailable(e, "카카오 토큰 정보 조회 실패")
             }
         // 다른 카카오 앱에서 발급받은 토큰을 가져와 로그인하는 것을 막는다.
         if (info.appId != properties.appId) {
@@ -49,7 +52,31 @@ class KakaoLoginService(
         return info.id
     }
 
+    /**
+     * 카카오는 내부 장애(-1) · 점검(-7) · 쿼터 초과(-10)도 HTTP 400 으로 준다.
+     * 토큰 문제는 401(-401)과 형식 오류(-2)뿐이고, 나머지는 사용자를 다시 로그인시켜도 해결되지 않으므로 장애로 본다.
+     * https://developers.kakao.com/docs/ko/rest-api/error-code
+     */
+    private fun isInvalidToken(e: HttpClientErrorException): Boolean =
+        e.statusCode == HttpStatus.UNAUTHORIZED || kakaoErrorCode(e) in INVALID_TOKEN_CODES
+
+    /** 응답 본문 `{"code": -1, "msg": "..."}` 의 code. msg 는 바뀔 수 있어 code 로만 판단한다. */
+    private fun kakaoErrorCode(e: HttpClientErrorException): Int? =
+        runCatching { mapper.readTree(e.responseBodyAsString).path("code") }
+            .getOrNull()
+            ?.takeIf { it.isInt }
+            ?.asInt()
+
+    // 카카오 장애 · 시간 초과는 원인을 로그에 남기려고 cause 를 담는다. (5xx 라 응답에는 공통 메시지만 나감)
+    private fun kakaoUnavailable(
+        cause: Exception,
+        detail: String,
+    ) = DynamicException(AuthErrorCode.AUTH_KAKAO_UNAVAILABLE, detail = detail, cause = cause)
+
     companion object {
         const val KAKAO_LOGIN_ISSUER = "kakao"
+
+        /** -401: 유효하지 않은 앱 키 · 토큰, -2: 인자 형식 오류(토큰 형식이 잘못됨) */
+        private val INVALID_TOKEN_CODES = setOf(-401, -2)
     }
 }
