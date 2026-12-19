@@ -22,6 +22,9 @@ app:
   auth:
     jwt-secret-base64: ${AUTH_JWT_SECRET_BASE64:}
     issuer: ${AUTH_JWT_ISSUER:team2-server-${app.deployment-env}}
+    kakao:
+      app-id: ${KAKAO_APP_ID:}
+      base-url: https://kapi.kakao.com
   member:
     avatar-uploads:
       enabled: ${AVATAR_UPLOADS_ENABLED:false}

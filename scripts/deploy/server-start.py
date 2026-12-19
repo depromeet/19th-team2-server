@@ -30,7 +30,7 @@ def main():
         timeout=60,
     )
     secret = json.loads(result.stdout)
-    auth_variables = ("APP_DEPLOYMENT_ENV", "AUTH_JWT_SECRET_BASE64", "AUTH_JWT_ISSUER")
+    auth_variables = ("APP_DEPLOYMENT_ENV", "AUTH_JWT_SECRET_BASE64", "AUTH_JWT_ISSUER", "KAKAO_APP_ID")
     environment = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",

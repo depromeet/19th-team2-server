@@ -15,6 +15,8 @@ interface MemberProfileRepository : Repository<MemberProfile, Long> {
 
     fun findByAccountId(accountId: Long): MemberProfile?
 
+    fun existsByAccountId(accountId: Long): Boolean
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select profile from MemberProfile profile where profile.accountId = :accountId")
     fun findForUpdate(accountId: Long): MemberProfile?

@@ -19,6 +19,10 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import java.time.Duration
 import java.time.Instant
 
+/** refresh token 에만 붙는 용도 클레임. access token 검증에서는 이 값이 있으면 거절한다. */
+internal const val TOKEN_USE_CLAIM = "token_use"
+internal const val REFRESH_TOKEN_USE = "refresh"
+
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AuthProperties::class)
 class JwtConfiguration(
@@ -54,7 +58,8 @@ class JwtConfiguration(
         OAuth2TokenValidator<Jwt> { jwt ->
             val validSubject =
                 jwt.subject?.let { it.matches(ACCOUNT_ID) && it.toLongOrNull() != null } == true
-            if (validSubject && jwt.expiresAt?.isAfter(Instant.now()) == true) {
+            val notRefreshToken = !jwt.hasClaim(TOKEN_USE_CLAIM)
+            if (validSubject && notRefreshToken && jwt.expiresAt?.isAfter(Instant.now()) == true) {
                 OAuth2TokenValidatorResult.success()
             } else {
                 OAuth2TokenValidatorResult.failure(OAuth2Error("invalid_token"))

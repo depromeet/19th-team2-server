@@ -25,6 +25,7 @@ Docker 가 켜져 있어야 합니다. 처음 한 번 `.env.example` 을 `.env` 
 cp .env.example .env
 export APP_DEPLOYMENT_ENV=dev
 export AUTH_JWT_SECRET_BASE64="$(openssl rand -base64 32)"
+export KAKAO_APP_ID=123456   # 카카오 개발자 콘솔 > 앱 > 앱 ID
 ./gradlew bootRun
 curl localhost:8080/actuator/health   # {"status":"UP"}
 ```
@@ -42,6 +43,16 @@ curl localhost:8080/actuator/health   # {"status":"UP"}
 - 이미지 버전(`postgres:18`)은 `compose.yaml` · `TestcontainersConfiguration` 두 곳에 있습니다. RDS 버전과 맞춰 함께 바꿉니다.
 
 IntelliJ 에서는 Project SDK 를 Eclipse Temurin 25 로 맞춥니다.
+
+## 카카오 로그인
+
+1. 앱이 카카오 SDK 로 로그인해 받은 access token 을 `POST /api/v1/auth/login/kakao` 로 보냅니다.
+2. 서버는 카카오 [토큰 정보 보기](https://developers.kakao.com/docs/latest/ko/kakaologin/rest-api#get-token-info)(`GET /v1/user/access_token_info`)로 토큰을 확인합니다. 응답의 `app_id` 가 `KAKAO_APP_ID` 와 다르면 거절합니다. 카카오 토큰은 저장하지 않습니다.
+3. `member_accounts('kakao', 카카오 회원번호)` 를 찾고, 처음이면 만듭니다. 응답으로 access token(1시간) · refresh token(30일) · `hasProfile` 을 줍니다.
+4. `hasProfile` 이 `false` 면 앱이 온보딩을 진행하고 `POST /api/v1/me/profile` 로 가입을 마칩니다.
+
+- refresh token 은 로그인 세션마다 하나씩 DB(`refresh_tokens`)에 SHA-256 해시로 저장합니다. `POST /api/v1/auth/reissue` 는 쓴 토큰을 지우고 새로 발급하고(교체), `POST /api/v1/auth/logout` 은 그 토큰을 지웁니다.
+- 카카오 호출은 `RestClient` + `@HttpExchange` 인터페이스(`auth/client/KakaoApiClient`)로 합니다. 연결 3초 · 응답 5초 시간 제한이 있고, 카카오 장애 · 시간 초과는 `502 AUTH_KAKAO_UNAVAILABLE` 입니다.
 
 ## 임시 계정 등록
 
@@ -99,6 +110,7 @@ SQL
 | `APP_DEPLOYMENT_ENV` | `dev`·`test`·`prod` 중 하나. Spring 프로필과 별도 | 시작 시 필수 |
 | `AUTH_JWT_SECRET_BASE64` | 32바이트 이상인 서명 키를 Base64로 인코딩한 값. 환경별로 다른 키 사용 | 시작 시 필수 |
 | `AUTH_JWT_ISSUER` | JWT 발급자 | 기본값 `team2-server-${APP_DEPLOYMENT_ENV}` |
+| `KAKAO_APP_ID` | 카카오 개발자 콘솔의 앱 ID(숫자). 로그인한 카카오 토큰이 우리 앱에서 발급됐는지 비교합니다. 비밀값은 아닙니다 | 시작 시 필수 |
 
 ## 프로필 사진 저장소 연결
 

@@ -15,6 +15,12 @@ import org.springframework.security.web.SecurityFilterChain
 import tools.jackson.databind.ObjectMapper
 
 internal const val TEMPORARY_LOGIN_PATH = "/api/v1/auth/temporary-login"
+internal const val KAKAO_LOGIN_PATH = "/api/v1/auth/login/kakao"
+internal const val REISSUE_PATH = "/api/v1/auth/reissue"
+internal const val LOGOUT_PATH = "/api/v1/auth/logout"
+
+/** 인증 없이 부르는 경로. 만료된 access token 이 헤더에 남아 있어도 401 이 나지 않도록 Bearer 헤더를 읽지 않는다. */
+private val PUBLIC_PATHS = arrayOf(TEMPORARY_LOGIN_PATH, KAKAO_LOGIN_PATH, REISSUE_PATH, LOGOUT_PATH)
 
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration(
@@ -32,12 +38,12 @@ class SecurityConfiguration(
             .requestCache { it.disable() }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests {
-                it.requestMatchers(TEMPORARY_LOGIN_PATH).permitAll()
+                it.requestMatchers(*PUBLIC_PATHS).permitAll()
                 it.anyRequest().authenticated()
             }.exceptionHandling { it.authenticationEntryPoint(entryPoint) }
             .oauth2ResourceServer {
                 it.bearerTokenResolver { request ->
-                    if (request.requestURI.removePrefix(request.contextPath) == TEMPORARY_LOGIN_PATH) {
+                    if (request.requestURI.removePrefix(request.contextPath) in PUBLIC_PATHS) {
                         null
                     } else {
                         bearerTokens.resolve(request)

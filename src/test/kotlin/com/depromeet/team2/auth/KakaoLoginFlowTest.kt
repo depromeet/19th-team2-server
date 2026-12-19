@@ -1,0 +1,374 @@
+package com.depromeet.team2.auth
+
+import com.depromeet.team2.TEST_KAKAO_APP_ID
+import com.depromeet.team2.TestAuthConfiguration
+import com.depromeet.team2.TestcontainersConfiguration
+import com.depromeet.team2.auth.client.KakaoAccessTokenInfo
+import com.depromeet.team2.auth.client.KakaoApiClient
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm
+import org.springframework.security.oauth2.jwt.JwsHeader
+import org.springframework.security.oauth2.jwt.JwtClaimsSet
+import org.springframework.security.oauth2.jwt.JwtEncoder
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.client.HttpServerErrorException
+import org.springframework.web.client.ResourceAccessException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import java.security.MessageDigest
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+@SpringBootTest(properties = ["APP_DEPLOYMENT_ENV=prod"])
+@AutoConfigureMockMvc
+@Import(TestAuthConfiguration::class, TestcontainersConfiguration::class, KakaoLoginFlowTest.FakeKakao::class)
+class KakaoLoginFlowTest {
+    @Autowired
+    private lateinit var mvc: MockMvc
+
+    @Autowired
+    private lateinit var mapper: ObjectMapper
+
+    @Autowired
+    private lateinit var jdbc: JdbcClient
+
+    @Autowired
+    private lateinit var encoder: JwtEncoder
+
+    @Test
+    fun `처음 로그인하면 계정을 만들고, 프로필을 만든 뒤 다시 로그인하면 같은 계정으로 hasProfile 이 true 다`() {
+        val kakaoId = newKakaoId()
+
+        val first = kakaoLogin(validToken(kakaoId))
+        assertFalse(first.path("hasProfile").asBoolean())
+        assertEquals(1, accountCount(kakaoId))
+        val access = first.path("accessToken").asString()
+        val expiresAt = Instant.parse(first.path("accessTokenExpiresAt").asString())
+        assertTrue(expiresAt <= Instant.now().plus(Duration.ofHours(1)))
+
+        mvc.get(PROFILE) { header(HttpHeaders.AUTHORIZATION, "Bearer $access") }.andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("MEMBER_PROFILE_NOT_FOUND") }
+        }
+        mvc
+            .post(PROFILE) {
+                header(HttpHeaders.AUTHORIZATION, "Bearer $access")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"hourlyRateKrw":12000}"""
+            }.andExpect { status { isCreated() } }
+
+        val second = kakaoLogin(validToken(kakaoId))
+        assertTrue(second.path("hasProfile").asBoolean())
+        assertEquals(1, accountCount(kakaoId))
+        assertEquals(subjectOf(access), subjectOf(second.path("accessToken").asString()))
+        assertNotEquals(first.path("refreshToken").asString(), second.path("refreshToken").asString())
+    }
+
+    @Test
+    fun `같은 카카오 계정으로 동시에 처음 로그인해도 계정은 하나만 생긴다`() {
+        val kakaoId = newKakaoId()
+        val ready = CountDownLatch(2)
+        val begin = CountDownLatch(1)
+
+        val subjects =
+            Executors.newFixedThreadPool(2).use { executor ->
+                val jobs =
+                    (1..2).map {
+                        executor.submit<String> {
+                            ready.countDown()
+                            check(begin.await(5, TimeUnit.SECONDS))
+                            subjectOf(kakaoLogin(validToken(kakaoId)).path("accessToken").asString())
+                        }
+                    }
+                check(ready.await(5, TimeUnit.SECONDS))
+                begin.countDown()
+                jobs.map { it.get(15, TimeUnit.SECONDS) }
+            }
+
+        assertEquals(1, subjects.toSet().size)
+        assertEquals(1, accountCount(kakaoId))
+    }
+
+    @Test
+    fun `refresh token 은 재발급하면 교체되고, 로그아웃하면 더 쓸 수 없다`() {
+        val login = kakaoLogin(validToken(newKakaoId()))
+        val oldRefresh = login.path("refreshToken").asString()
+
+        val reissued = reissue(oldRefresh).andExpect { status { isOk() } }.result()
+        val newRefresh = reissued.path("refreshToken").asString()
+        assertNotEquals(oldRefresh, newRefresh)
+        assertEquals(
+            subjectOf(login.path("accessToken").asString()),
+            subjectOf(reissued.path("accessToken").asString()),
+        )
+
+        reissue(oldRefresh).andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("AUTH_INVALID_REFRESH_TOKEN") }
+        }
+
+        repeat(2) {
+            mvc
+                .post(LOGOUT) {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"refreshToken":"$newRefresh"}"""
+                }.andExpect { status { isOk() } }
+        }
+        reissue(newRefresh).andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `refresh token 은 token_use=refresh 클레임이 있는 JWT 이고, access token 과 서로 바꿔 쓸 수 없다`() {
+        val login = kakaoLogin(validToken(newKakaoId()))
+        val access = login.path("accessToken").asString()
+        val refresh = login.path("refreshToken").asString()
+        val refreshClaims = claimsOf(refresh)
+        assertEquals(subjectOf(access), refreshClaims.path("sub").asString())
+        assertEquals("refresh", refreshClaims.path("token_use").asString())
+        assertTrue(refreshClaims.path("jti").asString().isNotBlank())
+        assertFalse(claimsOf(access).has("token_use"))
+
+        mvc.get(PROFILE) { header(HttpHeaders.AUTHORIZATION, "Bearer $refresh") }.andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("AUTH_UNAUTHENTICATED") }
+        }
+        reissue(access).andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("AUTH_INVALID_REFRESH_TOKEN") }
+        }
+    }
+
+    @Test
+    fun `서명이 맞아도 만료됐거나 DB 에 없는 refresh token 은 재발급하지 않는다`() {
+        val accountId = subjectOf(kakaoLogin(validToken(newKakaoId())).path("accessToken").asString()).toLong()
+
+        // DB 에는 아직 유효하다고 저장돼 있어도 JWT 가 만료됐으면 거절
+        val expired = refreshJwt(accountId, expiresAt = Instant.now().minusSeconds(60))
+        saveRefreshToken(accountId, expired, Instant.now().plus(Duration.ofDays(1)))
+        reissue(expired).andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("AUTH_INVALID_REFRESH_TOKEN") }
+        }
+
+        // 서명 · 만료는 맞지만 서버가 발급(저장)한 적 없는 토큰도 거절
+        reissue(refreshJwt(accountId, expiresAt = Instant.now().plus(Duration.ofDays(1)))).andExpect {
+            status { isUnauthorized() }
+        }
+
+        // 위조 서명
+        val (header, payload, signature) = refreshJwt(accountId, Instant.now().plusSeconds(600)).split('.')
+        val forged = "$header.$payload." + (if (signature.startsWith('A')) "B" else "A") + signature.drop(1)
+        reissue(forged).andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `동시에 같은 refresh token 으로 재발급하면 하나만 성공한다`() {
+        val refresh = kakaoLogin(validToken(newKakaoId())).path("refreshToken").asString()
+        val ready = CountDownLatch(2)
+        val begin = CountDownLatch(1)
+
+        val statuses =
+            Executors.newFixedThreadPool(2).use { executor ->
+                val jobs =
+                    (1..2).map {
+                        executor.submit<Int> {
+                            ready.countDown()
+                            check(begin.await(5, TimeUnit.SECONDS))
+                            reissue(refresh).andReturn().response.status
+                        }
+                    }
+                check(ready.await(5, TimeUnit.SECONDS))
+                begin.countDown()
+                jobs.map { it.get(15, TimeUnit.SECONDS) }
+            }
+
+        assertEquals(listOf(200, 401), statuses.sorted())
+    }
+
+    @Test
+    fun `카카오 토큰이 유효하지 않거나 다른 앱 토큰이면 401, 카카오 장애면 502 를 주고 계정을 만들지 않는다`() {
+        val rejected = mapOf(EXPIRED_TOKEN to "AUTH_KAKAO_INVALID_TOKEN", OTHER_APP_TOKEN to "AUTH_KAKAO_APP_MISMATCH")
+        rejected.forEach { (token, code) ->
+            loginRequest(token).andExpect {
+                status { isUnauthorized() }
+                jsonPath("$.code") { value(code) }
+            }
+        }
+        listOf(KAKAO_DOWN_TOKEN, KAKAO_TIMEOUT_TOKEN).forEach { token ->
+            loginRequest(token).andExpect {
+                status { isBadGateway() }
+                jsonPath("$.code") { value("AUTH_KAKAO_UNAVAILABLE") }
+            }
+        }
+        assertEquals(0, accountCount(OTHER_APP_KAKAO_ID))
+
+        listOf("""{}""", """{"accessToken":""}""", """{"accessToken":123}""", """{"accessToken":null}""").forEach {
+            mvc
+                .post(KAKAO_LOGIN) {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = it
+                }.andExpect { status { isBadRequest() } }
+        }
+    }
+
+    @Test
+    fun `로그인 · 재발급은 만료된 access token 이 헤더에 남아 있어도 동작한다`() {
+        mvc
+            .post(KAKAO_LOGIN) {
+                header(HttpHeaders.AUTHORIZATION, "Bearer expired.or.invalid")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"accessToken":"${validToken(newKakaoId())}"}"""
+            }.andExpect { status { isOk() } }
+    }
+
+    private fun kakaoLogin(token: String): JsonNode =
+        loginRequest(token)
+            .andExpect {
+                status { isOk() }
+                header { string(HttpHeaders.CACHE_CONTROL, "no-store") }
+                jsonPath("$.result.tokenType") { value("Bearer") }
+            }.result()
+
+    private fun loginRequest(token: String) =
+        mvc.post(KAKAO_LOGIN) {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"accessToken":"$token"}"""
+        }
+
+    private fun reissue(refreshToken: String) =
+        mvc.post(REISSUE) {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"refreshToken":"$refreshToken"}"""
+        }
+
+    private fun org.springframework.test.web.servlet.ResultActionsDsl.result(): JsonNode =
+        mapper.readTree(andReturn().response.contentAsString).path("result")
+
+    private fun claimsOf(jwt: String): JsonNode = mapper.readTree(Base64.getUrlDecoder().decode(jwt.split('.')[1]))
+
+    private fun subjectOf(jwt: String): String = claimsOf(jwt).path("sub").asString()
+
+    private fun refreshJwt(
+        accountId: Long,
+        expiresAt: Instant,
+    ): String {
+        val claims =
+            JwtClaimsSet
+                .builder()
+                .subject(accountId.toString())
+                .issuer("team2-server-prod")
+                .id(UUID.randomUUID().toString())
+                .claim("token_use", "refresh")
+                .expiresAt(expiresAt)
+                .build()
+        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).tokenValue
+    }
+
+    private fun saveRefreshToken(
+        accountId: Long,
+        token: String,
+        expiresAt: Instant,
+    ) {
+        jdbc
+            .sql(
+                """
+                INSERT INTO refresh_tokens (account_id, token_hash, expires_at, created_at, updated_at)
+                VALUES (:accountId, :hash, :expiresAt, LOCALTIMESTAMP, LOCALTIMESTAMP)
+                """,
+            ).param("accountId", accountId)
+            .param("hash", sha256(token))
+            .param("expiresAt", OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC))
+            .update()
+    }
+
+    private fun accountCount(kakaoId: Long): Int =
+        jdbc
+            .sql("SELECT count(*) FROM member_accounts WHERE login_issuer = 'kakao' AND login_subject = :subject")
+            .param("subject", kakaoId.toString())
+            .query(Int::class.java)
+            .single()
+
+    private fun sha256(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).toHexString()
+
+    private fun newKakaoId() = Random.nextLong(1, Long.MAX_VALUE)
+
+    private fun validToken(kakaoId: Long) = "valid-$kakaoId"
+
+    /** 토큰 문자열로 카카오 응답을 흉내 낸다. */
+    @TestConfiguration(proxyBeanMethods = false)
+    class FakeKakao {
+        @Bean
+        @Primary
+        fun fakeKakaoApiClient(): KakaoApiClient =
+            object : KakaoApiClient {
+                override fun getAccessTokenInfo(authorization: String): KakaoAccessTokenInfo {
+                    val token = authorization.removePrefix("Bearer ")
+                    return when {
+                        token.startsWith(
+                            "valid-",
+                        ) -> KakaoAccessTokenInfo(token.removePrefix("valid-").toLong(), TEST_KAKAO_APP_ID)
+
+                        token == OTHER_APP_TOKEN -> KakaoAccessTokenInfo(OTHER_APP_KAKAO_ID, TEST_KAKAO_APP_ID + 1)
+
+                        token == KAKAO_DOWN_TOKEN -> throw HttpServerErrorException.create(
+                            HttpStatus.SERVICE_UNAVAILABLE,
+                            "Service Unavailable",
+                            HttpHeaders(),
+                            ByteArray(0),
+                            null,
+                        )
+
+                        token == KAKAO_TIMEOUT_TOKEN -> throw ResourceAccessException("Read timed out")
+
+                        else -> throw HttpClientErrorException.create(
+                            HttpStatus.UNAUTHORIZED,
+                            "Unauthorized",
+                            HttpHeaders(),
+                            ByteArray(0),
+                            null,
+                        )
+                    }
+                }
+            }
+    }
+
+    companion object {
+        private const val KAKAO_LOGIN = "/api/v1/auth/login/kakao"
+        private const val REISSUE = "/api/v1/auth/reissue"
+        private const val LOGOUT = "/api/v1/auth/logout"
+        private const val PROFILE = "/api/v1/me/profile"
+
+        private const val EXPIRED_TOKEN = "expired"
+        private const val OTHER_APP_TOKEN = "other-app"
+        private const val KAKAO_DOWN_TOKEN = "kakao-down"
+        private const val KAKAO_TIMEOUT_TOKEN = "kakao-timeout"
+        private const val OTHER_APP_KAKAO_ID = 777L
+    }
+}

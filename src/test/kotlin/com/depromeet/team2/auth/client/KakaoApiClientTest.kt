@@ -1,0 +1,54 @@
+package com.depromeet.team2.auth.client
+
+import org.junit.jupiter.api.Test
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.match.MockRestRequestMatchers.header
+import org.springframework.test.web.client.match.MockRestRequestMatchers.method
+import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
+import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
+import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
+import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.client.RestClient
+import java.net.URI
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class KakaoApiClientTest {
+    private val builder = RestClient.builder()
+    private val server = MockRestServiceServer.bindTo(builder).build()
+    private val client = KakaoApiClient.create(builder, URI.create("https://kapi.kakao.com"))
+
+    @Test
+    fun `토큰 정보 보기를 Bearer 토큰으로 호출하고 회원번호와 앱 ID 를 읽는다`() {
+        server
+            .expect(requestTo("https://kapi.kakao.com/v1/user/access_token_info"))
+            .andExpect(method(HttpMethod.GET))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer kakao-token"))
+            .andRespond(
+                withSuccess("""{"id":4242,"expires_in":7199,"app_id":1234}""", MediaType.APPLICATION_JSON),
+            )
+
+        val info = client.getAccessTokenInfo("Bearer kakao-token")
+
+        assertEquals(4242, info.id)
+        assertEquals(1234, info.appId)
+        server.verify()
+    }
+
+    @Test
+    fun `카카오가 401 을 주면 HttpClientErrorException 을 던진다`() {
+        server
+            .expect(requestTo("https://kapi.kakao.com/v1/user/access_token_info"))
+            .andRespond(
+                withStatus(HttpStatus.UNAUTHORIZED)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"msg":"this access token does not exist","code":-401}"""),
+            )
+
+        assertFailsWith<HttpClientErrorException.Unauthorized> { client.getAccessTokenInfo("Bearer expired") }
+    }
+}
