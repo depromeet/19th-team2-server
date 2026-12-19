@@ -128,6 +128,7 @@ class KakaoLoginFlowTest {
         val reissued = reissue(oldRefresh).andExpect { status { isOk() } }.result()
         val newRefresh = reissued.path("refreshToken").asString()
         assertNotEquals(oldRefresh, newRefresh)
+        assertEquals(claimsOf(oldRefresh).path("sid").asString(), claimsOf(newRefresh).path("sid").asString())
         assertEquals(
             subjectOf(login.path("accessToken").asString()),
             subjectOf(reissued.path("accessToken").asString()),
@@ -156,6 +157,7 @@ class KakaoLoginFlowTest {
         val refreshClaims = claimsOf(refresh)
         assertEquals(subjectOf(access), refreshClaims.path("sub").asString())
         assertEquals("refresh", refreshClaims.path("type").asString())
+        assertTrue(refreshClaims.path("sid").asString().isNotBlank())
         assertTrue(refreshClaims.path("jti").asString().isNotBlank())
         assertEquals("access", claimsOf(access).path("type").asString())
 
@@ -198,6 +200,69 @@ class KakaoLoginFlowTest {
         reissue(forged).andExpect {
             status { isUnauthorized() }
             jsonPath("$.code") { value("AUTH_INVALID_REFRESH_TOKEN") }
+        }
+    }
+
+    @Test
+    fun `재발급 후 예전 토큰으로 로그아웃해도 그 세션의 교체 토큰까지 무효가 되고, 다른 기기 세션은 유지된다`() {
+        val kakaoId = newKakaoId()
+        val phone = kakaoLogin(validToken(kakaoId)).path("refreshToken").asString()
+        val tablet = kakaoLogin(validToken(kakaoId)).path("refreshToken").asString()
+        assertNotEquals(claimsOf(phone).path("sid").asString(), claimsOf(tablet).path("sid").asString())
+
+        // 재발급이 먼저 끝나고, 응답을 받기 전에 보낸 예전 토큰의 로그아웃이 뒤이어 처리된 경우
+        val rotated =
+            reissue(phone)
+                .andExpect { status { isOk() } }
+                .result()
+                .path("refreshToken")
+                .asString()
+        logout(phone).andExpect { status { isOk() } }
+
+        reissue(rotated).andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("AUTH_INVALID_REFRESH_TOKEN") }
+        }
+        reissue(tablet).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `같은 세션의 재발급과 로그아웃이 동시에 와도 로그아웃 뒤에 살아남는 토큰이 없다`() {
+        repeat(5) {
+            val refresh = kakaoLogin(validToken(newKakaoId())).path("refreshToken").asString()
+            val ready = CountDownLatch(2)
+            val begin = CountDownLatch(1)
+
+            val (reissueResult, _) =
+                Executors.newFixedThreadPool(2).use { executor ->
+                    val reissueJob =
+                        executor.submit<org.springframework.mock.web.MockHttpServletResponse> {
+                            ready.countDown()
+                            check(begin.await(5, TimeUnit.SECONDS))
+                            reissue(refresh).andReturn().response
+                        }
+                    val logoutJob =
+                        executor.submit<Int> {
+                            ready.countDown()
+                            check(begin.await(5, TimeUnit.SECONDS))
+                            logout(refresh).andReturn().response.status
+                        }
+                    check(ready.await(5, TimeUnit.SECONDS))
+                    begin.countDown()
+                    reissueJob.get(15, TimeUnit.SECONDS) to logoutJob.get(15, TimeUnit.SECONDS)
+                }
+
+            if (reissueResult.status == 200) {
+                val rotated =
+                    mapper
+                        .readTree(
+                            reissueResult.contentAsString,
+                        ).path("result")
+                        .path("refreshToken")
+                        .asString()
+                reissue(rotated).andExpect { status { isUnauthorized() } }
+            }
+            reissue(refresh).andExpect { status { isUnauthorized() } }
         }
     }
 
@@ -301,6 +366,12 @@ class KakaoLoginFlowTest {
             content = """{"kakaoAccessToken":"$token"}"""
         }
 
+    private fun logout(refreshToken: String) =
+        mvc.post(LOGOUT) {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"refreshToken":"$refreshToken"}"""
+        }
+
     private fun reissue(refreshToken: String) =
         mvc.post(REISSUE) {
             contentType = MediaType.APPLICATION_JSON
@@ -317,6 +388,7 @@ class KakaoLoginFlowTest {
     private fun refreshJwt(
         accountId: Long,
         expiresAt: Instant,
+        sessionId: UUID = TEST_SESSION_ID,
     ): String {
         val claims =
             JwtClaimsSet
@@ -325,6 +397,7 @@ class KakaoLoginFlowTest {
                 .issuer(authProperties.issuer)
                 .id(UUID.randomUUID().toString())
                 .claim("type", "refresh")
+                .claim("sid", sessionId.toString())
                 .expiresAt(expiresAt)
                 .build()
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).tokenValue
@@ -334,14 +407,16 @@ class KakaoLoginFlowTest {
         accountId: Long,
         token: String,
         expiresAt: Instant,
+        sessionId: UUID = TEST_SESSION_ID,
     ) {
         jdbc
             .sql(
                 """
-                INSERT INTO refresh_tokens (account_id, token_hash, expires_at, created_at, updated_at)
-                VALUES (:accountId, :hash, :expiresAt, LOCALTIMESTAMP, LOCALTIMESTAMP)
+                INSERT INTO refresh_tokens (account_id, session_id, token_hash, expires_at, created_at, updated_at)
+                VALUES (:accountId, :sessionId, :hash, :expiresAt, now(), now())
                 """,
             ).param("accountId", accountId)
+            .param("sessionId", sessionId)
             .param("hash", sha256(token))
             .param("expiresAt", OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC))
             .update()
@@ -417,6 +492,8 @@ class KakaoLoginFlowTest {
         /** HTTP 400 으로 오는 카카오 에러: -2 는 토큰 형식 오류, -1 · -7 · -10 은 카카오 쪽 일시 문제 */
         private val KAKAO_400_CODES =
             mapOf("bad-format" to -2, "kakao-internal" to -1, "kakao-maintenance" to -7, "kakao-quota" to -10)
+
+        private val TEST_SESSION_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000001")
 
         private const val KAKAO_LOGIN = "/api/v1/auth/login/kakao"
         private const val REISSUE = "/api/v1/auth/reissue"

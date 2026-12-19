@@ -51,7 +51,7 @@ IntelliJ 에서는 Project SDK 를 Eclipse Temurin 25 로 맞춥니다.
 3. `member_accounts('kakao', 카카오 회원번호)` 를 찾고, 처음이면 만듭니다. 응답으로 access token(1시간) · refresh token(30일) · `hasProfile` 을 줍니다.
 4. `hasProfile` 이 `false` 면 앱이 온보딩을 진행하고 `POST /api/v1/me/profile` 로 가입을 마칩니다.
 
-- refresh token 은 로그인 세션마다 하나씩 DB(`refresh_tokens`)에 SHA-256 해시로 저장합니다. `POST /api/v1/auth/reissue` 는 쓴 토큰을 지우고 새로 발급하고(교체), `POST /api/v1/auth/logout` 은 그 토큰을 지웁니다.
+- refresh token 은 로그인 세션(`sid`)마다 현재 토큰 하나를 DB(`refresh_tokens`)에 SHA-256 해시로 저장합니다. `POST /api/v1/auth/reissue` 는 쓴 토큰을 지우고 같은 세션으로 새로 발급하고(교체), `POST /api/v1/auth/logout` 은 그 세션을 통째로 끝냅니다. 같은 세션의 재발급 · 로그아웃은 `pg_advisory_xact_lock` 으로 하나씩 처리합니다.
 - 카카오 호출은 `RestClient` + `@HttpExchange` 인터페이스(`auth/client/KakaoApiClient`)로 합니다. 연결 3초 · 응답 5초 시간 제한이 있고, 카카오 장애 · 시간 초과는 `502 AUTH_KAKAO_UNAVAILABLE` 입니다.
 
 ## 임시 계정 등록

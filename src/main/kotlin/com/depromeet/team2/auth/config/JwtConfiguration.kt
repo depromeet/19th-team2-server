@@ -24,6 +24,9 @@ internal const val TOKEN_TYPE = "type"
 internal const val ACCESS_TOKEN_TYPE = "access"
 internal const val REFRESH_TOKEN_TYPE = "refresh"
 
+/** refresh token 의 로그인 세션 ID 클레임. 재발급해도 같은 값을 잇는다. */
+internal const val SESSION_ID_CLAIM = "sid"
+
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AuthProperties::class)
 class JwtConfiguration(
