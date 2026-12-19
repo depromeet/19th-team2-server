@@ -14,8 +14,9 @@ import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClientException
 
 /**
- * 앱이 카카오 SDK 로 받은 access token 으로 로그인한다.
- * 카카오 토큰은 회원번호 확인에만 쓰고 저장하지 않는다. 처음 로그인하면 계정만 만들고, 가입 완료는 프로필 생성이다.
+ * 앱이 카카오 SDK 로그인으로 받은 "카카오" access token 으로 로그인하고, 우리 서버의 access · refresh token(JWT)을 발급한다.
+ * 카카오 토큰은 회원번호 확인에만 쓰고 저장하지 않는다. 이후 API 는 우리 서버 토큰으로만 호출한다.
+ * 처음 로그인하면 계정만 만들고, 가입 완료는 프로필 생성이다.
  */
 @Service
 class KakaoLoginService(

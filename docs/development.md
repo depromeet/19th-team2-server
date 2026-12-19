@@ -46,7 +46,7 @@ IntelliJ 에서는 Project SDK 를 Eclipse Temurin 25 로 맞춥니다.
 
 ## 카카오 로그인
 
-1. 앱이 카카오 SDK 로 로그인해 받은 access token 을 `POST /api/v1/auth/login/kakao` 로 보냅니다.
+1. 앱이 카카오 SDK 로 로그인해 받은 **카카오** access token 을 `POST /api/v1/auth/login/kakao` 의 `kakaoAccessToken` 으로 보냅니다. 응답으로 받은 우리 서버 토큰을 이후 모든 API 에 씁니다.
 2. 서버는 카카오 [토큰 정보 보기](https://developers.kakao.com/docs/latest/ko/kakaologin/rest-api#get-token-info)(`GET /v1/user/access_token_info`)로 토큰을 확인합니다. 응답의 `app_id` 가 `KAKAO_APP_ID` 와 다르면 거절합니다. 카카오 토큰은 저장하지 않습니다.
 3. `member_accounts('kakao', 카카오 회원번호)` 를 찾고, 처음이면 만듭니다. 응답으로 access token(1시간) · refresh token(30일) · `hasProfile` 을 줍니다.
 4. `hasProfile` 이 `false` 면 앱이 온보딩을 진행하고 `POST /api/v1/me/profile` 로 가입을 마칩니다.

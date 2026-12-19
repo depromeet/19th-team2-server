@@ -229,7 +229,13 @@ class KakaoLoginFlowTest {
         }
         assertEquals(0, accountCount(OTHER_APP_KAKAO_ID))
 
-        listOf("""{}""", """{"accessToken":""}""", """{"accessToken":123}""", """{"accessToken":null}""").forEach {
+        listOf(
+            """{}""",
+            """{"kakaoAccessToken":""}""",
+            """{"kakaoAccessToken":123}""",
+            """{"kakaoAccessToken":null}""",
+            """{"accessToken":"${validToken(newKakaoId())}"}""",
+        ).forEach {
             mvc
                 .post(KAKAO_LOGIN) {
                     contentType = MediaType.APPLICATION_JSON
@@ -244,7 +250,7 @@ class KakaoLoginFlowTest {
             .post(KAKAO_LOGIN) {
                 header(HttpHeaders.AUTHORIZATION, "Bearer expired.or.invalid")
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"accessToken":"${validToken(newKakaoId())}"}"""
+                content = """{"kakaoAccessToken":"${validToken(newKakaoId())}"}"""
             }.andExpect { status { isOk() } }
     }
 
@@ -259,7 +265,7 @@ class KakaoLoginFlowTest {
     private fun loginRequest(token: String) =
         mvc.post(KAKAO_LOGIN) {
             contentType = MediaType.APPLICATION_JSON
-            content = """{"accessToken":"$token"}"""
+            content = """{"kakaoAccessToken":"$token"}"""
         }
 
     private fun reissue(refreshToken: String) =

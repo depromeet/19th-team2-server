@@ -20,6 +20,11 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import io.swagger.v3.oas.annotations.responses.ApiResponse as OpenApiResponse
 
+private const val KAKAO_LOGIN_DESCRIPTION =
+    "카카오 SDK 가 발급한 카카오 access token(`kakaoAccessToken`)으로 로그인하고 우리 서버의 access · refresh token 을 받습니다. " +
+        "이후 API 는 우리 서버 access token 으로 호출합니다. 처음 로그인하면 계정을 만들고, " +
+        "hasProfile 이 false 면 POST /api/v1/me/profile 로 가입을 마칩니다."
+
 @RestController
 @Tag(name = "인증")
 class KakaoLoginController(
@@ -28,7 +33,7 @@ class KakaoLoginController(
     @PostMapping(KAKAO_LOGIN_PATH)
     @Operation(
         summary = "카카오 로그인",
-        description = "처음 로그인하면 계정을 만듭니다. hasProfile 이 false 면 POST /api/v1/me/profile 로 가입을 마칩니다.",
+        description = KAKAO_LOGIN_DESCRIPTION,
         responses = [
             OpenApiResponse(responseCode = "200", useReturnTypeSchema = true),
             OpenApiResponse(
@@ -56,7 +61,7 @@ class KakaoLoginController(
     fun login(
         @Valid @RequestBody request: KakaoLoginRequest,
     ): ResponseEntity<ApiResponse<KakaoLoginResponse>> =
-        ApiResponse.of(SuccessCode.OK, logins.login(request.accessToken)) {
+        ApiResponse.of(SuccessCode.OK, logins.login(request.kakaoAccessToken)) {
             it.setCacheControl(CacheControl.noStore())
         }
 }
