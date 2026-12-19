@@ -108,7 +108,7 @@ class WithdrawalFlowTest {
 
     @Test
     fun `카카오 연결 끊기에 실패하면 탈퇴하지 않고 502 를 준다`() {
-        listOf(KAKAO_DOWN_ID, INVALID_ADMIN_KEY_ID).forEach { kakaoId ->
+        listOf(KAKAO_DOWN_ID, INVALID_ADMIN_KEY_ID, MISMATCHED_ID).forEach { kakaoId ->
             jdbc
                 .sql(
                     "DELETE FROM member_accounts WHERE login_issuer = 'kakao' AND login_subject = :s",
@@ -192,6 +192,7 @@ class WithdrawalFlowTest {
                     when (targetId) {
                         ALREADY_UNLINKED_ID -> throw kakaoError(HttpStatus.BAD_REQUEST, -101)
                         INVALID_ADMIN_KEY_ID -> throw kakaoError(HttpStatus.UNAUTHORIZED, -401)
+                        MISMATCHED_ID -> return KakaoUnlinkResponse(targetId + 1)
                         KAKAO_DOWN_ID -> throw ResourceAccessException("Read timed out")
                     }
                     return KakaoUnlinkResponse(targetId)
@@ -205,6 +206,7 @@ class WithdrawalFlowTest {
         private const val ALREADY_UNLINKED_ID = 101L
         private const val INVALID_ADMIN_KEY_ID = 401L
         private const val KAKAO_DOWN_ID = 503L
+        private const val MISMATCHED_ID = 777L
 
         private fun kakaoError(
             status: HttpStatus,

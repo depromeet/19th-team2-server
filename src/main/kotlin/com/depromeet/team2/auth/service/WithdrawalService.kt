@@ -26,7 +26,8 @@ class WithdrawalService(
 
     private fun unlinkKakao(kakaoId: Long) {
         try {
-            kakao.unlink("KakaoAK ${properties.adminKey}", "user_id", kakaoId)
+            val unlinked = kakao.unlink("KakaoAK ${properties.adminKey}", "user_id", kakaoId)?.id
+            if (unlinked != kakaoId) throw unlinkFailed(null, "카카오 연결 끊기 응답 회원번호 불일치")
         } catch (e: HttpClientErrorException) {
             if (kakaoErrorCode(e) == ALREADY_UNLINKED) return
             throw unlinkFailed(e, "카카오 응답 ${e.statusCode.value()} code=${kakaoErrorCode(e)}")
@@ -42,7 +43,7 @@ class WithdrawalService(
             ?.asInt()
 
     private fun unlinkFailed(
-        cause: Exception,
+        cause: Exception?,
         detail: String,
     ) = DynamicException(AuthErrorCode.AUTH_KAKAO_UNLINK_FAILED, detail = detail, cause = cause)
 
