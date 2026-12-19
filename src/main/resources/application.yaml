@@ -24,6 +24,7 @@ app:
     issuer: ${AUTH_JWT_ISSUER:team2-server-${app.deployment-env}}
     kakao:
       app-id: ${KAKAO_APP_ID:}
+      admin-key: ${KAKAO_ADMIN_KEY:}
       base-url: https://kapi.kakao.com
   member:
     avatar-uploads:

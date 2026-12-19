@@ -16,11 +16,6 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-/**
- * 계정 ID 를 subject 로 담은 JWT 를 만든다.
- * - access token: API 인증용(`type=access`). 검증 규칙은 `JwtConfiguration`
- * - refresh token: 재발급용(`type=refresh`). API 인증에는 쓸 수 없고, `sid` 로 로그인 세션을 잇고, `jti` 로 매번 다른 값이 나온다
- */
 @Component
 class JwtTokenIssuer(
     private val properties: AuthProperties,

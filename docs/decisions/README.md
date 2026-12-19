@@ -43,3 +43,4 @@
 | 2026-12-19 | 시각은 `Instant` + `TIMESTAMPTZ` 로 저장 (`BaseTimeEntity` 포함) | `LocalDateTime` / `TIMESTAMP WITHOUT TIME ZONE` 은 JVM 타임존에 따라 저장 값의 의미가 바뀜. 발생 · 만료 시각 테이블과 형식을 통일 (PR #12 리뷰) | 확정 |
 | 2026-12-19 | 카카오 로그인은 앱이 받은 access token 을 서버가 `access_token_info` 로 확인하고 `app_id` 를 비교 | 다른 카카오 앱에서 발급한 토큰으로 로그인하는 것을 막음. 카카오 토큰은 저장하지 않음 | 확정 |
 | 2026-12-19 | access · refresh token 은 JWT 의 `type` 클레임(`access` · `refresh`)으로 구분하고, refresh token 은 해시를 DB(`refresh_tokens`)에 저장, 재발급 시 교체, 로그아웃은 세션(`sid`) 단위 | Redis 없이 로그아웃 · 교체 즉시 무효화. API 인증은 `type=access` 만 받아 refresh token 을 Bearer 로 쓰지 못함 (STORIX 와 같은 방식) | 확정 |
+| 2026-12-19 | 회원 탈퇴는 소셜 연결 끊기를 먼저 하고 성공해야 계정을 지움, 데이터는 FK `ON DELETE CASCADE` 로 즉시 삭제 | 계정을 먼저 지우면 끊기 실패 시 우리 쪽 기록 없이 카카오 연결만 남음. 실패 시 사용자가 다시 시도할 수 있음 | 확정 |

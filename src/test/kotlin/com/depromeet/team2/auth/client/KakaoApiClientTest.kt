@@ -6,6 +6,7 @@ import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
@@ -78,5 +79,21 @@ class KakaoApiClientTest {
         val info = assertNotNull(client.getAccessTokenInfo("Bearer kakao-token"))
 
         assertNull(info.id)
+    }
+
+    @Test
+    fun `연결 끊기는 어드민 키와 회원번호를 폼으로 POST 한다`() {
+        server
+            .expect(requestTo("https://kapi.kakao.com/v1/user/unlink"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "KakaoAK admin-key"))
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED))
+            .andExpect(content().formDataContains(mapOf("target_id_type" to "user_id", "target_id" to "4242")))
+            .andRespond(withSuccess("""{"id":4242}""", MediaType.APPLICATION_JSON))
+
+        val response = assertNotNull(client.unlink("KakaoAK admin-key", "user_id", 4242))
+
+        assertEquals(4242, response.id)
+        server.verify()
     }
 }

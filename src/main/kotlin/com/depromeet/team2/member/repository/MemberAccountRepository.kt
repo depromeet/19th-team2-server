@@ -26,6 +26,13 @@ interface MemberAccountRepository : Repository<MemberAccount, Long> {
         loginSubject: String,
     ): Long?
 
+    @Query("select account from MemberAccount account where account.id = :id")
+    fun findAccount(id: Long): MemberAccount?
+
+    @Modifying
+    @Query("delete from MemberAccount account where account.id = :id")
+    fun deleteAccount(id: Long): Int
+
     @Modifying
     @Query(
         value = """

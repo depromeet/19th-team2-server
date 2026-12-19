@@ -19,12 +19,10 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import java.time.Duration
 import java.time.Instant
 
-/** 토큰 종류 클레임. API 인증은 access, 재발급은 refresh 만 받는다. */
 internal const val TOKEN_TYPE = "type"
 internal const val ACCESS_TOKEN_TYPE = "access"
 internal const val REFRESH_TOKEN_TYPE = "refresh"
 
-/** refresh token 의 로그인 세션 ID 클레임. 재발급해도 같은 값을 잇는다. */
 internal const val SESSION_ID_CLAIM = "sid"
 
 @Configuration(proxyBeanMethods = false)
