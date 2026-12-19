@@ -10,7 +10,6 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
-/** 로그인 세션(기기)마다 현재 유효한 토큰 하나. 토큰 원문은 저장하지 않고 SHA-256 해시만 둔다. */
 @Entity
 @Table(name = "refresh_tokens")
 class RefreshToken(

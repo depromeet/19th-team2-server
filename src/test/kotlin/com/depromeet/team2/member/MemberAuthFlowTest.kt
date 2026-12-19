@@ -175,7 +175,6 @@ class MemberAuthFlowTest {
             jsonPath("$.code") { value("AUTH_UNAUTHENTICATED") }
         }
 
-        // 대조군: 모든 조건을 갖춘 access token 은 인증을 통과한다 (아래 토큰들은 조건 하나씩만 어긋남)
         val accepted = mvc.get(PROFILE) { header(HttpHeaders.AUTHORIZATION, "Bearer ${signedToken()}") }.andReturn()
         assertNotEquals(401, accepted.response.status)
 
