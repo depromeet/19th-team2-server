@@ -26,6 +26,8 @@ cp .env.example .env
 export APP_DEPLOYMENT_ENV=dev
 export AUTH_JWT_SECRET_BASE64="$(openssl rand -base64 32)"
 export KAKAO_APP_ID=123456   # 카카오 개발자 콘솔 > 앱 > 앱 ID
+read -rs KAKAO_ADMIN_KEY      # 실행 후 어드민 키를 붙여 넣고 Enter (셸 기록에 남지 않음)
+export KAKAO_ADMIN_KEY
 ./gradlew bootRun
 curl localhost:8080/actuator/health   # {"status":"UP"}
 ```
@@ -52,6 +54,7 @@ IntelliJ 에서는 Project SDK 를 Eclipse Temurin 25 로 맞춥니다.
 4. `hasProfile` 이 `false` 면 앱이 온보딩을 진행하고 `POST /api/v1/me/profile` 로 가입을 마칩니다.
 
 - refresh token 은 로그인 세션(`sid`)마다 현재 토큰 하나를 DB(`refresh_tokens`)에 SHA-256 해시로 저장합니다. `POST /api/v1/auth/reissue` 는 쓴 토큰을 지우고 같은 세션으로 새로 발급하고(교체), `POST /api/v1/auth/logout` 은 그 세션을 통째로 끝냅니다. 같은 세션의 재발급 · 로그아웃은 `pg_advisory_xact_lock` 으로 하나씩 처리합니다.
+- 탈퇴(`DELETE /api/v1/me`)는 카카오 계정이면 어드민 키로 [연결 끊기](https://developers.kakao.com/docs/ko/kakaologin/rest-api#unlink)(`POST /v1/user/unlink`)를 먼저 하고, 성공하면 계정을 지웁니다. 프로필 · 앱 제한 · 미션 설정 · 수행 기록 · refresh token 은 FK `ON DELETE CASCADE` 로 함께 지워지고, 업로드한 프로필 사진은 커밋 후 저장소에서 지웁니다. 연결 끊기가 실패하면 `502 AUTH_KAKAO_UNLINK_FAILED` 로 탈퇴하지 않으며, 이미 끊긴 사용자(`-101`)는 성공으로 봅니다.
 - 카카오 호출은 `RestClient` + `@HttpExchange` 인터페이스(`auth/client/KakaoApiClient`)로 합니다. 연결 3초 · 응답 5초 시간 제한이 있고, 카카오 장애 · 시간 초과는 `502 AUTH_KAKAO_UNAVAILABLE` 입니다.
 
 ## 임시 계정 등록
@@ -114,6 +117,7 @@ SQL
 | `AUTH_JWT_SECRET_BASE64` | 32바이트 이상인 서명 키를 Base64로 인코딩한 값. 환경별로 다른 키 사용 | 시작 시 필수 |
 | `AUTH_JWT_ISSUER` | JWT 발급자 | 기본값 `team2-server-${APP_DEPLOYMENT_ENV}` |
 | `KAKAO_APP_ID` | 카카오 개발자 콘솔의 앱 ID(숫자). 로그인한 카카오 토큰이 우리 앱에서 발급됐는지 비교합니다. 비밀값은 아닙니다 | 시작 시 필수 |
+| `KAKAO_ADMIN_KEY` | 카카오 개발자 콘솔의 어드민 키. 탈퇴할 때 카카오 연결 끊기(unlink)에 씁니다. **비밀값**이라 커밋하지 않고 로그에도 남기지 않습니다 | 시작 시 필수 |
 
 ## 프로필 사진 저장소 연결
 

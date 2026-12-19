@@ -46,7 +46,6 @@ class MemberProfileService(
     fun get(accountId: Long): MemberProfileResponse =
         response(profiles.findByAccountId(accountId) ?: throw MemberProfileNotFoundException)
 
-    /** 프로필이 있으면 가입을 마친 회원이다. */
     @Transactional(readOnly = true)
     fun exists(accountId: Long): Boolean = profiles.existsByAccountId(accountId)
 

@@ -5,6 +5,7 @@ import com.depromeet.team2.TestAuthConfiguration
 import com.depromeet.team2.TestcontainersConfiguration
 import com.depromeet.team2.auth.client.KakaoAccessTokenInfo
 import com.depromeet.team2.auth.client.KakaoApiClient
+import com.depromeet.team2.auth.client.KakaoUnlinkResponse
 import com.depromeet.team2.auth.config.AuthProperties
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -175,7 +176,6 @@ class KakaoLoginFlowTest {
     fun `서명이 맞아도 만료됐거나 DB 에 없는 refresh token 은 재발급하지 않는다`() {
         val accountId = subjectOf(kakaoLogin(validToken(newKakaoId())).path("accessToken").asString()).toLong()
 
-        // DB 에는 아직 유효하다고 저장돼 있어도 JWT 가 만료됐으면 거절
         val expired = refreshJwt(accountId, expiresAt = Instant.now().minusSeconds(60))
         saveRefreshToken(accountId, expired, Instant.now().plus(Duration.ofDays(1)))
         reissue(expired).andExpect {
@@ -183,17 +183,14 @@ class KakaoLoginFlowTest {
             jsonPath("$.code") { value("AUTH_INVALID_REFRESH_TOKEN") }
         }
 
-        // 서명 · 만료는 맞지만 서버가 발급(저장)한 적 없는 토큰도 거절
         reissue(refreshJwt(accountId, expiresAt = Instant.now().plus(Duration.ofDays(1)))).andExpect {
             status { isUnauthorized() }
         }
 
-        // 위 두 경우가 발급자 · 서명 불일치로 거절된 게 아님을 확인: 같은 방식으로 만들어 저장한 유효한 토큰은 통과
         val valid = refreshJwt(accountId, expiresAt = Instant.now().plus(Duration.ofDays(1)))
         saveRefreshToken(accountId, valid, Instant.now().plus(Duration.ofDays(1)))
         reissue(valid).andExpect { status { isOk() } }
 
-        // 위조 서명: DB 에 등록돼 있어도 서명이 틀리면 거절
         val (header, payload, signature) = refreshJwt(accountId, Instant.now().plusSeconds(600)).split('.')
         val forged = "$header.$payload." + (if (signature.startsWith('A')) "B" else "A") + signature.drop(1)
         saveRefreshToken(accountId, forged, Instant.now().plus(Duration.ofDays(1)))
@@ -210,7 +207,6 @@ class KakaoLoginFlowTest {
         val tablet = kakaoLogin(validToken(kakaoId)).path("refreshToken").asString()
         assertNotEquals(claimsOf(phone).path("sid").asString(), claimsOf(tablet).path("sid").asString())
 
-        // 재발급이 먼저 끝나고, 응답을 받기 전에 보낸 예전 토큰의 로그아웃이 뒤이어 처리된 경우
         val rotated =
             reissue(phone)
                 .andExpect { status { isOk() } }
@@ -435,7 +431,6 @@ class KakaoLoginFlowTest {
 
     private fun validToken(kakaoId: Long) = "valid-$kakaoId"
 
-    /** 토큰 문자열로 카카오 응답을 흉내 낸다. */
     @TestConfiguration(proxyBeanMethods = false)
     class FakeKakao {
         @Bean
@@ -473,11 +468,16 @@ class KakaoLoginFlowTest {
                         else -> throw kakaoError(HttpStatus.UNAUTHORIZED, -401)
                     }
                 }
+
+                override fun unlink(
+                    authorization: String,
+                    targetIdType: String,
+                    targetId: Long,
+                ) = KakaoUnlinkResponse(targetId)
             }
     }
 
     companion object {
-        /** 카카오 에러 응답 `{"code": ..., "msg": ...}` 를 실제 RestClient 처럼 본문에 담아 던진다. */
         private fun kakaoError(
             status: HttpStatus,
             code: Int,
@@ -489,7 +489,6 @@ class KakaoLoginFlowTest {
             Charsets.UTF_8,
         )
 
-        /** HTTP 400 으로 오는 카카오 에러: -2 는 토큰 형식 오류, -1 · -7 · -10 은 카카오 쪽 일시 문제 */
         private val KAKAO_400_CODES =
             mapOf("bad-format" to -2, "kakao-internal" to -1, "kakao-maintenance" to -7, "kakao-quota" to -10)
 

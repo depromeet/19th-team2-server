@@ -300,6 +300,8 @@ terraform -chdir=infra/dev output -raw secret_parameter_kms_key_alias
 | 이름 | 값 | 필수 여부 |
 |---|---|---|
 | `/team2/dev/secrets/AUTH_JWT_SECRET_BASE64` | 32바이트 이상을 Base64로 표현한 JWT 서명 키 | 필수 |
+| `/team2/dev/secrets/KAKAO_APP_ID` | 카카오 앱 ID(숫자) | 필수 |
+| `/team2/dev/secrets/KAKAO_ADMIN_KEY` | 카카오 어드민 키 | 필수 |
 | `/team2/dev/secrets/AVATAR_SIGNING_KEY` | CloudFront 공개 키에 대응하는 RSA-2048 PKCS#8 DER의 Base64 개인 키 | 아바타 업로드 활성화 시 필수 |
 
 `avatar_signing_key_parameter`를 지정한 경우 `secret_parameter_names` 출력에 표시된 실제 경로를 아래 콘솔과 CLI 예제에 사용합니다.
@@ -377,14 +379,9 @@ aws --profile team2-dev --region ap-northeast-2 ssm describe-parameters \
 
 ### 앱 설정
 
-첫 배포 전에 Session Manager에서 `sudo systemctl edit team2-server`를 실행하고 실제 카카오 앱 ID를 설정합니다.
+카카오 앱 ID와 어드민 키는 JWT 키와 같은 방식으로 `/team2/dev/secrets/KAKAO_APP_ID` · `/team2/dev/secrets/KAKAO_ADMIN_KEY`에 `SecureString`(전용 KMS 키)으로 등록합니다. 서버 설정에 따로 넣을 값은 없습니다.
 
-```ini
-[Service]
-Environment=KAKAO_APP_ID=123456
-```
-
-프로필 사진 업로드를 활성화한 경우 [앱 설정 연결](#기존-ec2에서-앱-설정-연결)의 외부 설정 파일도 준비합니다. EC2를 교체하면 새 인스턴스에 두 설정을 다시 적용합니다.
+프로필 사진 업로드를 활성화한 경우 [앱 설정 연결](#기존-ec2에서-앱-설정-연결)의 외부 설정 파일도 준비합니다. EC2를 교체하면 새 인스턴스에 다시 적용합니다.
 
 ### GitHub Variables 등록·첫 배포
 

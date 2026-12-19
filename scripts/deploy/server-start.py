@@ -61,10 +61,12 @@ def main():
     )
     secret = json.loads(result.stdout)
     parameters = config["secret_parameters"]
-    jwt_secret = read_secure_parameter(config["region"], parameters["AUTH_JWT_SECRET_BASE64"])
+    application_secrets = {
+        name: read_secure_parameter(config["region"], parameters[name])
+        for name in ("AUTH_JWT_SECRET_BASE64", "KAKAO_APP_ID", "KAKAO_ADMIN_KEY")
+    }
     optional_variables = (
         "AUTH_JWT_ISSUER",
-        "KAKAO_APP_ID",
         "AVATAR_UPLOADS_ENABLED",
         "AVATAR_UPLOADS_BUCKET",
         "AVATAR_IMAGE_BASE_URL",
@@ -79,7 +81,7 @@ def main():
         "DB_USERNAME": secret["username"],
         "DB_PASSWORD": secret["password"],
         "APP_DEPLOYMENT_ENV": config["deployment_env"],
-        "AUTH_JWT_SECRET_BASE64": jwt_secret,
+        **application_secrets,
         "AVATAR_AWS_REGION": config["region"],
         "AVATAR_SIGNING_KEY_PARAMETER": parameters["AVATAR_SIGNING_KEY"],
         **{name: os.environ[name] for name in optional_variables if name in os.environ},

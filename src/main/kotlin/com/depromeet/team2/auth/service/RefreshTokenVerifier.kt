@@ -18,10 +18,6 @@ import org.springframework.stereotype.Component
 import java.time.Duration
 import java.util.UUID
 
-/**
- * refresh token(JWT)의 서명 · 발급자 · 만료 · 종류(type=refresh)를 확인한다.
- * API 인증용 `JwtDecoder` 빈과 섞이지 않도록 빈으로 등록하지 않고 여기서만 쓴다.
- */
 @Component
 class RefreshTokenVerifier(
     properties: AuthProperties,
@@ -37,7 +33,6 @@ class RefreshTokenVerifier(
             )
         }
 
-    /** 유효하면 계정 ID 와 세션 ID, 아니면 null */
     fun verify(token: String): VerifiedRefreshToken? {
         val jwt =
             try {
