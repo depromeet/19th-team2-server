@@ -176,6 +176,9 @@ class ServerStartTest(unittest.TestCase):
                     "AVATAR_SIGNING_KEY": self.avatar_parameter,
                     "KAKAO_APP_ID": "/team2/dev/secrets/KAKAO_APP_ID",
                     "KAKAO_ADMIN_KEY": "/team2/dev/secrets/KAKAO_ADMIN_KEY",
+                    "APPLE_TEAM_ID": "/team2/dev/secrets/APPLE_TEAM_ID",
+                    "APPLE_KEY_ID": "/team2/dev/secrets/APPLE_KEY_ID",
+                    "APPLE_PRIVATE_KEY": "/team2/dev/secrets/APPLE_PRIVATE_KEY",
                 },
             }
         ))
@@ -195,6 +198,10 @@ class ServerStartTest(unittest.TestCase):
             {"Name": f"/team2/dev/{name}", "Type": "String", "Value": value}
             for name, value in self.avatar_config.items()
         ]}))
+        self.apple = [
+            SimpleNamespace(stdout=json.dumps({"Type": "SecureString", "Value": value}))
+            for value in ("TEAMID1234", "KEYID12345", "apple-private-key")
+        ]
         self.user = SimpleNamespace(pw_gid=1000, pw_uid=1000)
 
     def test_startup_drops_privileges_and_never_writes_secret_file(self):
@@ -213,7 +220,11 @@ class ServerStartTest(unittest.TestCase):
         with (
             patch("builtins.open", return_value=self.config) as opened,
             patch.dict(launcher.os.environ, environment, clear=True),
-            patch.object(launcher.subprocess, "run", side_effect=[self.db_secret, self.jwt_secret, self.kakao_app_id, self.kakao_admin_key, self.avatar_parameters]) as aws,
+            patch.object(
+                launcher.subprocess,
+                "run",
+                side_effect=[self.db_secret, self.jwt_secret, self.kakao_app_id, self.kakao_admin_key, *self.apple, self.avatar_parameters],
+            ) as aws,
             patch.object(launcher.pwd, "getpwnam", return_value=self.user),
             patch.object(launcher.os, "setgroups", side_effect=lambda _: order.append("groups")),
             patch.object(launcher.os, "setgid", side_effect=lambda _: order.append("gid")),
@@ -223,10 +234,13 @@ class ServerStartTest(unittest.TestCase):
             launcher.main()
             self.assertEqual(order, ["groups", "gid", "uid", "exec"])
             self.assertEqual(opened.call_count, 1)
-            self.assertEqual(aws.call_count, 5)
+            self.assertEqual(aws.call_count, 8)
             self.assertEqual(
-                [call.args[0][4] for call in aws.call_args_list[1:4]],
-                [self.jwt_parameter, "/team2/dev/secrets/KAKAO_APP_ID", "/team2/dev/secrets/KAKAO_ADMIN_KEY"],
+                [call.args[0][4] for call in aws.call_args_list[1:7]],
+                [
+                    self.jwt_parameter,
+                    *(f"/team2/dev/secrets/{name}" for name in ("KAKAO_APP_ID", "KAKAO_ADMIN_KEY", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY")),
+                ],
             )
             self.assertEqual(aws.call_args_list[0].args[0][:3], ["aws", "secretsmanager", "get-secret-value"])
             self.assertEqual(
@@ -242,6 +256,9 @@ class ServerStartTest(unittest.TestCase):
             self.assertEqual(jvm_environment["AUTH_JWT_SECRET_BASE64"], "test-key")
             self.assertEqual(jvm_environment["KAKAO_APP_ID"], "1234")
             self.assertEqual(jvm_environment["KAKAO_ADMIN_KEY"], "admin-key")
+            self.assertEqual(jvm_environment["APPLE_TEAM_ID"], "TEAMID1234")
+            self.assertEqual(jvm_environment["APPLE_KEY_ID"], "KEYID12345")
+            self.assertEqual(jvm_environment["APPLE_PRIVATE_KEY"], "apple-private-key")
             self.assertEqual(jvm_environment["AVATAR_SIGNING_KEY_PARAMETER"], self.avatar_parameter)
             self.assertEqual(jvm_environment["AVATAR_AWS_REGION"], "ap-northeast-2")
             self.assertEqual(jvm_environment["AUTH_JWT_ISSUER"], environment["AUTH_JWT_ISSUER"])

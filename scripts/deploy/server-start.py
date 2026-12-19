@@ -92,7 +92,14 @@ def main():
     parameters = config["secret_parameters"]
     application_secrets = {
         name: read_secure_parameter(config["region"], parameters[name])
-        for name in ("AUTH_JWT_SECRET_BASE64", "KAKAO_APP_ID", "KAKAO_ADMIN_KEY")
+        for name in (
+            "AUTH_JWT_SECRET_BASE64",
+            "KAKAO_APP_ID",
+            "KAKAO_ADMIN_KEY",
+            "APPLE_TEAM_ID",
+            "APPLE_KEY_ID",
+            "APPLE_PRIVATE_KEY",
+        )
     }
     avatar_configuration = read_avatar_configuration(config["region"], config["deployment_env"])
     environment = {

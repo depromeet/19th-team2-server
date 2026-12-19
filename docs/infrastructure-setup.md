@@ -262,6 +262,9 @@ terraform -chdir=infra/dev output -raw secret_parameter_kms_key_alias
 | `/team2/dev/secrets/AUTH_JWT_SECRET_BASE64` | 32바이트 이상을 Base64로 표현한 JWT 서명 키 | 필수 |
 | `/team2/dev/secrets/KAKAO_APP_ID` | 카카오 앱 ID(숫자) | 필수 |
 | `/team2/dev/secrets/KAKAO_ADMIN_KEY` | 카카오 어드민 키 | 필수 |
+| `/team2/dev/secrets/APPLE_TEAM_ID` | Apple Developer Team ID (10자) | 필수 |
+| `/team2/dev/secrets/APPLE_KEY_ID` | Sign in with Apple 키 ID (10자) | 필수 |
+| `/team2/dev/secrets/APPLE_PRIVATE_KEY` | Sign in with Apple `.p8` 파일 내용 (`file://AuthKey_XXXX.p8`) | 필수 |
 | `/team2/dev/secrets/AVATAR_SIGNING_KEY` | CloudFront 공개 키에 대응하는 RSA-2048 PKCS#8 DER의 Base64 개인 키 | 아바타 업로드 활성화 시 필수 |
 
 `avatar_signing_key_parameter`를 지정한 경우 `secret_parameter_names` 출력에 표시된 실제 경로를 아래 콘솔과 CLI 예제에 사용합니다.
