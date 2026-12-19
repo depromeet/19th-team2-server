@@ -149,15 +149,15 @@ class KakaoLoginFlowTest {
     }
 
     @Test
-    fun `refresh token 은 token_use=refresh 클레임이 있는 JWT 이고, access token 과 서로 바꿔 쓸 수 없다`() {
+    fun `access · refresh token 은 type 클레임으로 구분되고 서로 바꿔 쓸 수 없다`() {
         val login = kakaoLogin(validToken(newKakaoId()))
         val access = login.path("accessToken").asString()
         val refresh = login.path("refreshToken").asString()
         val refreshClaims = claimsOf(refresh)
         assertEquals(subjectOf(access), refreshClaims.path("sub").asString())
-        assertEquals("refresh", refreshClaims.path("token_use").asString())
+        assertEquals("refresh", refreshClaims.path("type").asString())
         assertTrue(refreshClaims.path("jti").asString().isNotBlank())
-        assertFalse(claimsOf(access).has("token_use"))
+        assertEquals("access", claimsOf(access).path("type").asString())
 
         mvc.get(PROFILE) { header(HttpHeaders.AUTHORIZATION, "Bearer $refresh") }.andExpect {
             status { isUnauthorized() }
@@ -324,7 +324,7 @@ class KakaoLoginFlowTest {
                 .subject(accountId.toString())
                 .issuer(authProperties.issuer)
                 .id(UUID.randomUUID().toString())
-                .claim("token_use", "refresh")
+                .claim("type", "refresh")
                 .expiresAt(expiresAt)
                 .build()
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).tokenValue

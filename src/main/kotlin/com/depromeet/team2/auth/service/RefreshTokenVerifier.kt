@@ -1,8 +1,8 @@
 package com.depromeet.team2.auth.service
 
 import com.depromeet.team2.auth.config.AuthProperties
-import com.depromeet.team2.auth.config.REFRESH_TOKEN_USE
-import com.depromeet.team2.auth.config.TOKEN_USE_CLAIM
+import com.depromeet.team2.auth.config.REFRESH_TOKEN_TYPE
+import com.depromeet.team2.auth.config.TOKEN_TYPE
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.OAuth2TokenValidator
@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component
 import java.time.Duration
 
 /**
- * refresh token(JWT)의 서명 · 발급자 · 만료 · 용도(token_use=refresh)를 확인한다.
+ * refresh token(JWT)의 서명 · 발급자 · 만료 · 종류(type=refresh)를 확인한다.
  * API 인증용 `JwtDecoder` 빈과 섞이지 않도록 빈으로 등록하지 않고 여기서만 쓴다.
  */
 @Component
@@ -49,7 +49,7 @@ class RefreshTokenVerifier(
 
     private fun refreshClaims() =
         OAuth2TokenValidator<Jwt> { jwt ->
-            val valid = jwt.getClaimAsString(TOKEN_USE_CLAIM) == REFRESH_TOKEN_USE && jwt.expiresAt != null
+            val valid = jwt.getClaimAsString(TOKEN_TYPE) == REFRESH_TOKEN_TYPE && jwt.expiresAt != null
             if (valid) {
                 OAuth2TokenValidatorResult.success()
             } else {

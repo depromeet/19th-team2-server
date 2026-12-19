@@ -1,8 +1,9 @@
 package com.depromeet.team2.auth.service
 
+import com.depromeet.team2.auth.config.ACCESS_TOKEN_TYPE
 import com.depromeet.team2.auth.config.AuthProperties
-import com.depromeet.team2.auth.config.REFRESH_TOKEN_USE
-import com.depromeet.team2.auth.config.TOKEN_USE_CLAIM
+import com.depromeet.team2.auth.config.REFRESH_TOKEN_TYPE
+import com.depromeet.team2.auth.config.TOKEN_TYPE
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
 import org.springframework.security.oauth2.jwt.JwsHeader
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
@@ -16,8 +17,8 @@ import java.util.UUID
 
 /**
  * 계정 ID 를 subject 로 담은 JWT 를 만든다.
- * - access token: API 인증용. 검증 규칙은 `JwtConfiguration`
- * - refresh token: 재발급용. `token_use=refresh` 클레임이 있어 API 인증에는 쓸 수 없고, `jti` 로 매번 다른 값이 나온다
+ * - access token: API 인증용(`type=access`). 검증 규칙은 `JwtConfiguration`
+ * - refresh token: 재발급용(`type=refresh`). API 인증에는 쓸 수 없고, `jti` 로 매번 다른 값이 나온다
  */
 @Component
 class JwtTokenIssuer(
@@ -27,14 +28,14 @@ class JwtTokenIssuer(
     fun issueAccess(
         accountId: Long,
         lifetime: Duration,
-    ): IssuedToken = issue(accountId, lifetime) {}
+    ): IssuedToken = issue(accountId, lifetime) { it.claim(TOKEN_TYPE, ACCESS_TOKEN_TYPE) }
 
     fun issueRefresh(
         accountId: Long,
         lifetime: Duration,
     ): IssuedToken =
         issue(accountId, lifetime) {
-            it.id(UUID.randomUUID().toString()).claim(TOKEN_USE_CLAIM, REFRESH_TOKEN_USE)
+            it.id(UUID.randomUUID().toString()).claim(TOKEN_TYPE, REFRESH_TOKEN_TYPE)
         }
 
     private fun issue(
