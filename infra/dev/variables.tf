@@ -19,6 +19,45 @@ variable "artifact_bucket_name" {
   }
 }
 
+variable "enable_avatar_uploads" {
+  description = "프로필 사진용 S3·CloudFront와 관련 IAM 권한을 생성합니다."
+  type        = bool
+  default     = false
+}
+
+variable "avatar_bucket_name" {
+  description = "프로필 사진 업로드용 비공개 S3 버킷 이름."
+  type        = string
+  default     = null
+  validation {
+    condition = var.avatar_bucket_name == null ? !var.enable_avatar_uploads : (
+      can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", var.avatar_bucket_name)) &&
+      !strcontains(lower(var.avatar_bucket_name), "replace") && var.avatar_bucket_name != var.artifact_bucket_name
+    )
+    error_message = "사진 업로드를 켜려면 배포 버킷과 다른 실제 고유 S3 버킷 이름을 입력하세요."
+  }
+}
+
+variable "avatar_cloudfront_public_key_pem" {
+  description = "SSM에 따로 저장한 RSA-2048 개인 키와 짝을 이루는 CloudFront 공개 키 PEM."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.avatar_cloudfront_public_key_pem == null ? !var.enable_avatar_uploads : can(regex("^-----BEGIN PUBLIC KEY-----\\r?\\n[A-Za-z0-9+/=\\r\\n]+-----END PUBLIC KEY-----$", trimspace(var.avatar_cloudfront_public_key_pem)))
+    error_message = "사진 업로드를 켜려면 RSA-2048 공개 키 PEM을 입력하세요."
+  }
+}
+
+variable "avatar_signing_key_parameter" {
+  description = "RSA-2048 개인 키를 Base64 PKCS#8 DER로 저장한 SSM SecureString 경로."
+  type        = string
+  default     = "/team2/dev/avatar/signing-key"
+  validation {
+    condition     = can(regex("^(/[A-Za-z0-9_.-]+)+$", var.avatar_signing_key_parameter))
+    error_message = "SSM SecureString의 절대 경로를 입력하세요."
+  }
+}
+
 variable "github_repository" {
   type    = string
   default = "depromeet/19th-team2-server"
