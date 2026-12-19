@@ -37,11 +37,17 @@ resource "aws_iam_role_policy" "app" {
         Resource = local.secret_parameter_arns
       },
       {
+        Sid      = "ReadAvatarConfiguration"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameters"]
+        Resource = local.avatar_configuration_arns
+      },
+      {
         # AmazonSSMManagedInstanceCore also allows GetParameter(s) on every parameter.
         Sid         = "RestrictParameterReads"
         Effect      = "Deny"
         Action      = ["ssm:GetParameter*"]
-        NotResource = local.secret_parameter_arns
+        NotResource = concat(local.secret_parameter_arns, local.avatar_configuration_arns)
       },
       {
         Sid      = "DenyParameterHistoryAndPathReads"
@@ -119,8 +125,8 @@ resource "aws_iam_role" "deploy" {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
           # 저장소 OIDC 설정이 불변 subject 를 쓰면 sub 에 조직 · 저장소 ID 가 붙는다. 이전 형식도 함께 허용한다.
           "token.actions.githubusercontent.com:sub" = [
-            "${var.github_oidc_subject_prefix}:ref:refs/heads/develop",
-            "repo:${var.github_repository}:ref:refs/heads/develop",
+            "${var.github_oidc_subject_prefix}:ref:refs/heads/main",
+            "repo:${var.github_repository}:ref:refs/heads/main",
           ]
         }
       }

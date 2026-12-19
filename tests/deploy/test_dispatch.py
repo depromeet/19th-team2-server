@@ -87,14 +87,24 @@ class DispatchTest(unittest.TestCase):
             dispatch.wait_for_command("command", "instance", timeout=0)
 
     @patch.object(dispatch.time, "sleep")
+    def test_deploy_waits_for_replaced_instance_to_register_with_ssm(self, _sleep):
+        results = [RuntimeError("InvalidInstanceId"), {"Command": {"CommandId": "command"}}]
+        with (
+            patch.dict(os.environ, configuration(), clear=True),
+            patch.object(dispatch, "aws", side_effect=results) as calls,
+        ):
+            self.assertEqual(dispatch.send_deployment_command("instance", "release", "digest", "sha"), "command")
+            self.assertEqual(calls.call_count, 2)
+
+    @patch.object(dispatch.time, "sleep")
     def test_https_failure_propagates(self, _sleep):
         with patch.object(dispatch, "urlopen", side_effect=TimeoutError):
             with self.assertRaises(RuntimeError):
                 dispatch.wait_for_https("https://api.my-team.dev", attempts=2)
 
-    def test_non_develop_execution_does_not_call_aws(self):
+    def test_non_main_execution_does_not_call_aws(self):
         values = configuration()
-        values["GITHUB_REF"] = "refs/heads/main"
+        values["GITHUB_REF"] = "refs/heads/develop"
         with patch.dict(os.environ, values, clear=True), patch.object(dispatch, "aws") as call:
             with self.assertRaises(ValueError):
                 dispatch.main()
@@ -104,7 +114,7 @@ class DispatchTest(unittest.TestCase):
         values = configuration()
         values.update(
             {
-                "GITHUB_REF": "refs/heads/develop",
+                "GITHUB_REF": "refs/heads/main",
                 "GITHUB_SHA": "a" * 40,
                 "GITHUB_RUN_ID": "100",
                 "GITHUB_RUN_ATTEMPT": "1",
@@ -115,7 +125,7 @@ class DispatchTest(unittest.TestCase):
             patch.object(dispatch, "verify_artifact", return_value=(Path("app.jar"), "b" * 64)),
             patch.object(dispatch, "aws", return_value={"Account": "123456789012"}) as aws_call,
             patch.object(dispatch.subprocess, "run"),
-            patch.object(dispatch, "is_current_develop", return_value=False),
+            patch.object(dispatch, "is_current_main", return_value=False),
         ):
             dispatch.main()
             self.assertEqual(aws_call.call_count, 1)
@@ -146,6 +156,18 @@ class ServerStartTest(unittest.TestCase):
         self.jwt_secret = SimpleNamespace(stdout='{"Type":"SecureString","Value":"test-key"}')
         self.kakao_app_id = SimpleNamespace(stdout='{"Type":"SecureString","Value":"1234"}')
         self.kakao_admin_key = SimpleNamespace(stdout='{"Type":"SecureString","Value":"admin-key"}')
+        self.avatar_config = {
+            "AVATAR_UPLOADS_ENABLED": "true",
+            "AVATAR_AWS_REGION": "ap-northeast-2",
+            "AVATAR_UPLOADS_BUCKET": "test-bucket",
+            "AVATAR_IMAGE_BASE_URL": "https://images.test",
+            "AVATAR_CLOUDFRONT_PUBLIC_KEY_ID": "test-key-id",
+            "AVATAR_SIGNING_KEY_PARAMETER": self.avatar_parameter,
+        }
+        self.avatar_parameters = SimpleNamespace(stdout=json.dumps({"Parameters": [
+            {"Name": f"/team2/dev/{name}", "Type": "String", "Value": value}
+            for name, value in self.avatar_config.items()
+        ]}))
         self.user = SimpleNamespace(pw_gid=1000, pw_uid=1000)
 
     def test_startup_drops_privileges_and_never_writes_secret_file(self):
@@ -164,7 +186,7 @@ class ServerStartTest(unittest.TestCase):
         with (
             patch("builtins.open", return_value=self.config) as opened,
             patch.dict(launcher.os.environ, environment, clear=True),
-            patch.object(launcher.subprocess, "run", side_effect=[self.db_secret, self.jwt_secret, self.kakao_app_id, self.kakao_admin_key]) as aws,
+            patch.object(launcher.subprocess, "run", side_effect=[self.db_secret, self.jwt_secret, self.kakao_app_id, self.kakao_admin_key, self.avatar_parameters]) as aws,
             patch.object(launcher.pwd, "getpwnam", return_value=self.user),
             patch.object(launcher.os, "setgroups", side_effect=lambda _: order.append("groups")),
             patch.object(launcher.os, "setgid", side_effect=lambda _: order.append("gid")),
@@ -174,9 +196,9 @@ class ServerStartTest(unittest.TestCase):
             launcher.main()
             self.assertEqual(order, ["groups", "gid", "uid", "exec"])
             self.assertEqual(opened.call_count, 1)
-            self.assertEqual(aws.call_count, 4)
+            self.assertEqual(aws.call_count, 5)
             self.assertEqual(
-                [call.args[0][4] for call in aws.call_args_list[1:]],
+                [call.args[0][4] for call in aws.call_args_list[1:4]],
                 [self.jwt_parameter, "/team2/dev/secrets/KAKAO_APP_ID", "/team2/dev/secrets/KAKAO_ADMIN_KEY"],
             )
             self.assertEqual(aws.call_args_list[0].args[0][:3], ["aws", "secretsmanager", "get-secret-value"])
@@ -195,14 +217,16 @@ class ServerStartTest(unittest.TestCase):
             self.assertEqual(jvm_environment["KAKAO_ADMIN_KEY"], "admin-key")
             self.assertEqual(jvm_environment["AVATAR_SIGNING_KEY_PARAMETER"], self.avatar_parameter)
             self.assertEqual(jvm_environment["AVATAR_AWS_REGION"], "ap-northeast-2")
-            for name in (
-                "AUTH_JWT_ISSUER",
-                "AVATAR_UPLOADS_ENABLED",
-                "AVATAR_UPLOADS_BUCKET",
-                "AVATAR_IMAGE_BASE_URL",
-                "AVATAR_CLOUDFRONT_PUBLIC_KEY_ID",
-            ):
-                self.assertEqual(jvm_environment[name], environment[name])
+            self.assertEqual(jvm_environment["AUTH_JWT_ISSUER"], environment["AUTH_JWT_ISSUER"])
+            for name, value in self.avatar_config.items():
+                self.assertEqual(jvm_environment[name], value)
+
+    def test_disabled_avatar_configuration_does_not_require_other_parameters(self):
+        result = SimpleNamespace(stdout=json.dumps({"Parameters": [
+            {"Name": "/team2/dev/AVATAR_UPLOADS_ENABLED", "Type": "String", "Value": "false"}
+        ]}))
+        with patch.object(launcher.subprocess, "run", return_value=result):
+            self.assertEqual(launcher.read_avatar_configuration("ap-northeast-2", "dev"), {"AVATAR_UPLOADS_ENABLED": "false"})
 
     def test_startup_fails_if_parameter_store_lookup_fails(self):
         with (

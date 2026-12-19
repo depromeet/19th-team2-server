@@ -53,10 +53,10 @@ run "private_database_and_no_ssh" {
   }
   assert {
     condition = toset(jsondecode(aws_iam_role.deploy.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == toset([
-      "repo:depromeet@18240792/19th-team2-server@1453943813:ref:refs/heads/develop",
-      "repo:depromeet/19th-team2-server:ref:refs/heads/develop",
+      "repo:depromeet@18240792/19th-team2-server@1453943813:ref:refs/heads/main",
+      "repo:depromeet/19th-team2-server:ref:refs/heads/main",
     ])
-    error_message = "PRs and non-develop branches must not obtain the deployment role."
+    error_message = "PRs and non-main branches must not obtain the deployment role."
   }
   assert {
     condition     = !var.enable_https && jsondecode(aws_ssm_document.deploy.content).parameters.ReleaseKey.interpolationType == "ENV_VAR"
@@ -96,7 +96,7 @@ run "private_database_and_no_ssh" {
       for statement in jsondecode(aws_iam_role_policy.app.policy).Statement : try(
         statement.Sid == "RestrictParameterReads" && statement.Effect == "Deny" &&
         toset(statement.Action) == toset(["ssm:GetParameter*"]) &&
-        toset(statement.NotResource) == toset(local.secret_parameter_arns),
+        toset(statement.NotResource) == toset(concat(local.secret_parameter_arns, local.avatar_configuration_arns)),
         false
       )
     ])
@@ -205,6 +205,13 @@ run "avatar_uploads_private_storage" {
   assert {
     condition     = !contains(keys(jsondecode(local.server_config)), "avatar_environment")
     error_message = "Avatar configuration must remain independent of EC2 user data."
+  }
+  assert {
+    condition = alltrue([
+      for name, parameter in aws_ssm_parameter.avatar_configuration : parameter.name == "/team2/dev/${name}" &&
+      parameter.type == "String" && parameter.value == local.avatar_environment[name]
+    ]) && length(aws_ssm_parameter.avatar_configuration) == length(local.avatar_environment)
+    error_message = "Non-secret avatar configuration must be available in Parameter Store."
   }
   assert {
     condition = alltrue([

@@ -43,7 +43,7 @@ output "secret_parameter_kms_key_alias" {
 }
 
 output "github_variables" {
-  description = "GitHub Settings > Secrets and variables > Actions > Variables에 등록. 배포 활성화는 설정 확인 후 수동으로 변경하세요."
+  description = "Terraform 적용 후 GitHub Actions의 앱 배포 job에 전달할 설정."
   value = {
     AWS_REGION            = var.aws_region
     DEV_DEPLOY_ROLE_ARN   = aws_iam_role.deploy.arn
@@ -51,6 +51,6 @@ output "github_variables" {
     DEV_ARTIFACT_BUCKET   = aws_s3_bucket.artifacts.id
     DEV_SSM_DOCUMENT_NAME = aws_ssm_document.deploy.name
     DEV_API_URL           = var.enable_https ? "https://${var.api_domain}" : ""
-    DEV_DEPLOY_ENABLED    = "false"
+    DEV_DEPLOY_ENABLED    = "false" # 이전 배포 설정 출력과의 호환용
   }
 }

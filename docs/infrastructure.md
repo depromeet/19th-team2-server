@@ -19,7 +19,7 @@ infra/
 │   ├── database.tf             # RDS PostgreSQL·DB 서브넷 그룹·비밀번호 회전 설정
 │   ├── storage.tf              # JAR 배포용 S3와 암호화·버전 관리·접근 정책
 │   ├── avatar.tf               # 선택적 프로필 사진용 S3·CloudFront·서명 공개 키·캐시 정책
-│   ├── parameters.tf           # 애플리케이션 SecureString 이름과 전용 KMS 키
+│   ├── parameters.tf           # 앱의 비밀값 경로·KMS 키와 아바타 설정용 String 파라미터
 │   ├── iam.tf                  # EC2 실행 역할·GitHub OIDC provider·배포 역할
 │   └── tests/dev.tftest.hcl     # 네트워크·DB·OIDC·HTTPS placeholder 검증
 └── templates/
@@ -55,7 +55,7 @@ infra/
 | HTTPS·앱 | `enable_https=true`일 때 Caddy가 인증서를 관리하고 `127.0.0.1:8080`으로 프록시. Spring은 `prod` 프로필을 사용하며 프론트 origin은 `SPRING_APPLICATION_JSON`으로 주입      |
 | S3       | State용 버킷과 배포 JAR용 버킷 분리. 모두 비공개·암호화·버전 관리·TLS 접근 정책 적용. State 버킷에는 `prevent_destroy` 적용. 프로필 사진 업로드 활성화 시 비공개·SSE-S3·TLS 전용 사진 버킷 별도 생성 |
 | CloudFront | 프로필 사진 업로드 활성화 시 OAC, 신뢰 키 그룹 및 최대 TTL 900초 캐시 정책 적용. 조회에는 서명 URL 사용, 업로드는 S3 Presigned PUT 사용 |
-| IAM·SSM  | GitHub는 OIDC 임시 권한으로 배포용 S3·SSM에 접근. 저장소 OIDC 설정이 불변 subject 라 배포 역할은 `repo:depromeet@{조직 ID}/19th-team2-server@{저장소 ID}:ref:refs/heads/develop`(`github_oidc_subject_prefix`)을 허용합니다. EC2는 IAM 역할로 JAR·DB 비밀번호·앱 비밀값 조회 및 활성화된 사진 버킷의 업로드 접두사·SSM 서명 키 파라미터 접근. 개발자 접속은 Session Manager, 배포는 Run Command 사용. SSH 키·22번 포트 미사용  |
+| IAM·SSM  | GitHub는 OIDC 임시 권한으로 배포용 S3·SSM에 접근. 저장소 OIDC 설정이 불변 subject 라 배포 역할은 `repo:depromeet@{조직 ID}/19th-team2-server@{저장소 ID}:ref:refs/heads/main`(`github_oidc_subject_prefix`)을 허용합니다. EC2는 IAM 역할로 JAR·DB 비밀번호·앱 비밀값 조회 및 활성화된 사진 버킷의 업로드 접두사·SSM 서명 키 파라미터 접근. 개발자 접속은 Session Manager, 배포는 Run Command 사용. SSH 키·22번 포트 미사용  |
 
 State는 같은 버킷의 `bootstrap/terraform.tfstate`와 `dev/terraform.tfstate`로 분리하고 S3 `use_lockfile`로 잠급니다.
 EC2·GitHub 배포 역할에는 State 접근 권한을 부여하지 않습니다. NAT Gateway·ALB·전용 SSM endpoint·DNS 레코드는 Terraform 관리 대상에 포함하지 않습니다.
@@ -70,9 +70,10 @@ EC2·GitHub 배포 역할에는 State 접근 권한을 부여하지 않습니다
 | 프로필 사진 업로드 활성화, 버킷 이름, CloudFront 공개 키, SSM SecureString 경로 | dev의 `terraform.tfvars` 및 [사진 저장소 설정](infrastructure-setup.md#프로필-사진-저장소-설정) |
 | GitHub 저장소·기존 OIDC provider ARN                         | dev의 `terraform.tfvars`. 기본 저장소는 `depromeet/19th-team2-server`     |
 | 앱 비밀값                                                    | AWS Parameter Store의 `/team2/dev/secrets/` 또는 해당 환경 경로의 `SecureString` |
-| 배포 대상·권한·활성화 여부                                   | dev의 `outputs.tf`에 정의된 `github_variables`와 GitHub Actions Variables |
+| CI의 State 및 dev 입력값, Terraform 실행 역할                | GitHub Actions Variables `TF_STATE_BUCKET`, `TF_DEV_TFVARS`, `TF_PLAN_ROLE_ARN`, `TF_APPLY_ROLE_ARN` |
+| 배포 대상·권한                                              | Apply 후 dev의 `github_variables` Terraform 출력에서 자동 전달 |
 
-미정 값은 `.example` 파일의 `REPLACE_ME`·`example.com`으로 표시합니다. 기본값은 HTTPS, 프로필 사진 업로드와 개발 배포가 비활성화된 상태입니다.
+미정 값은 `.example` 파일의 `REPLACE_ME`·`example.com`으로 표시합니다. 기본값은 HTTPS와 프로필 사진 업로드가 비활성화된 상태입니다.
 계정·버킷·DB 사양의 placeholder와 HTTPS 활성화 시의 예제 도메인은 검증 조건으로 차단합니다. RDS 18.x의 실제 지원 사양은 적용 리전에서 확인해야 합니다.
 
 실제 입력 파일(`terraform.tfvars`·`backend.hcl`·bootstrap의 `backend.tf`), state·plan·`.terraform/`는 Git에서 제외합니다.
@@ -104,23 +105,27 @@ RDS 관리 계정 비밀번호는 RDS의 관리형 기능을 통해 Secrets Mana
 
 | 위치                                | 역할                                                                                                                                     |
 |-------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------|
-| `.github/workflows/ci-cd.yml`       | `app-ci`: Temurin 25 앱 빌드·테스트·JAR 생성. `terraform-ci`: 정적 검증·mock 테스트·배포 스크립트 검사. `deploy-dev`: OIDC 인증·SSM 배포 |
-| `scripts/deploy/validate_config.py` | OIDC 인증 전 GitHub Variables의 누락·placeholder 검사                                                                                    |
-| `scripts/deploy/dispatch.py`        | JAR 체크섬·AWS 계정 검사, 최신 develop 확인, S3 업로드·SSM 요청·health 확인                                                              |
+| `.github/workflows/ci-cd.yml`       | `app-ci`: 앱 빌드·테스트·JAR 생성. `terraform-ci`: 정적 검증·mock 테스트. `terraform-infrastructure`: PR plan·main apply. `deploy-dev`: SSM 배포 |
+| `scripts/infra/configure_terraform_roles.py` | AWS CLI로 Terraform plan/apply OIDC 역할과 권한을 검증 및 관리 |
+| `scripts/infra/prepare_ci.py`        | Terraform 입력 검증 및 Apply 출력값 전달 |
+| `scripts/deploy/validate_config.py` | OIDC 인증 전 배포 설정의 누락·placeholder 검사 |
+| `scripts/deploy/dispatch.py`        | JAR 체크섬·AWS 계정 검사, 최신 main 확인, S3 업로드·SSM 요청·health 확인 |
 | `scripts/deploy/server-deploy.sh`   | EC2의 JAR 다운로드·검증·교체·재시작·성공 이력 관리·명시적 복구. 파일 잠금으로 중복 실행 방지                                             |
 | `scripts/deploy/server-start.py`    | 앱 시작 시 Secrets Manager·Parameter Store 조회, DB·JWT·CORS 설정 주입, 사용자 권한을 내린 뒤 JVM 실행                                                       |
 | `infra/*/tests`                     | 실제 AWS 리소스 생성 없이 Terraform의 네트워크·DB·권한·보호 정책 검사                                                                    |
 | `tests/deploy`                      | 배포 설정·체크섬·실패·복구·중복 실행 검사                                                                                                |
 
 앱 배포 경로는 GitHub Actions → 배포용 S3 → SSM Run Command → EC2의 `server-deploy.sh` → systemd입니다.
-`develop`·`main` 대상 PR과 두 브랜치 push는 CI를 실행하고, `develop` push·수동 실행만 CI 통과 및 `DEV_DEPLOY_ENABLED=true` 조건으로 개발 배포를 실행합니다.
-Terraform의 실제 변경은 담당자가 로컬에서 검토·적용합니다.
+`develop`·`main` 대상 PR과 두 브랜치 push는 CI를 실행합니다. 원본 저장소의 PR에는 Terraform plan 역할을 부여해 실제 State 기준 변경 내역을 확인합니다.
+`main` 병합 또는 현재 main의 수동 실행에서는 CI 통과 후 Apply 역할을 사용해 새 plan을 생성한 뒤 같은 실행에서 apply합니다. Apply 성공 후 Terraform의 출력값과 기존 앱 배포 역할을 사용하여 새 EC2에도 같은 커밋의 JAR을 배포합니다. main 배포는 한 번에 하나씩 실행하고 이전 커밋의 배포를 방지합니다.
+
+Terraform 실행 역할은 AWS CLI로 별도 생성합니다. 기존 OIDC provider를 재사용하고 plan은 내부 PR, apply는 main branch의 불변 OIDC subject로 제한합니다. Plan 역할은 State 읽기와 lockfile 읽기·쓰기·삭제, 인프라 조회를 허용하며 Apply 역할은 dev State 쓰기와 정의된 리소스 관리 권한을 추가로 허용합니다. State 버킷의 생성 및 Terraform 실행 역할의 관리는 별도로 수행합니다. 생성 방법은 [최초 세팅 가이드](infrastructure-setup.md#github-variables-등록첫-배포)를 참고합니다.
 
 JAR을 배포하기 전에 해당 환경의 JWT 키와 카카오 앱 ID · 어드민 키를 Parameter Store에 등록합니다.
 개발·데모에는 `dev`, 운영에는 `prod`를 사용합니다. 실행 스크립트가 환경 이름과 이 값들을 JVM에 전달합니다.
 앱을 시작해 Flyway를 적용한 뒤 [임시 계정 등록](development.md#임시-계정-등록)의 SQL을 해당 환경의 DB에서 실행합니다.
 
-프로필 사진은 `enable_avatar_uploads=true`일 때 저장소·CDN·IAM 권한을 생성합니다. 기존 EC2에는 Terraform 출력의 `avatar_application_properties`를 Spring Boot 외부 설정 파일로 연결하고 앱 서비스만 재시작합니다. [사진 저장소 설정](infrastructure-setup.md#프로필-사진-저장소-설정)에서 사진 관련 리소스만 적용하는 절차를 제공합니다. 서명 개인 키는 앱 시작 전에 전용 KMS 키로 암호화한 SSM SecureString에 등록하고 Terraform에는 공개 키와 파라미터 경로만 전달합니다. 사진 버킷에는 버전 관리를 적용하지 않으므로 사진 교체로 인한 삭제와 기존 미참조 객체 정리 작업이 객체를 실제로 제거합니다.
+프로필 사진은 `enable_avatar_uploads=true`일 때 저장소·CDN·IAM 권한과 비밀값이 아닌 `/team2/dev/AVATAR_*` String 파라미터를 생성합니다. 앱 시작 시 EC2 실행 역할로 해당 설정을 읽으므로 아바타 설정 변경만으로 EC2를 교체할 필요가 없습니다. 서명 개인 키는 앱 시작 전에 전용 KMS 키로 암호화한 SSM SecureString에 등록하고 Terraform에는 공개 키와 파라미터 경로만 전달합니다. 사진 버킷에는 버전 관리를 적용하지 않으므로 사진 교체로 인한 삭제와 기존 미참조 객체 정리 작업이 객체를 실제로 제거합니다.
 
 EC2의 JAR 릴리스는 `release_retention_count`로 보관 개수를 정하며 기본값은 5개입니다.
 `infra/dev/terraform.tfvars`에서 3 이상의 정수로 바꿀 수 있습니다.
@@ -132,7 +137,7 @@ Terraform은 `m`·`g` 단위를 환산해 검사합니다. `128m`·`384m`·`1g`�
 
 ## 로컬에서 인프라 변경 반영
 
-최초 설정이 완료된 환경에서 저장소 루트 기준으로 실행합니다. 인증 명령은 [최초 세팅 1단계](infrastructure-setup.md#1-도구aws-인증-준비)에서 등록한 `team2-dev` 프로필 기준입니다.
+일반 변경은 GitHub Actions에서 적용합니다. 최초 설정이나 복구를 위해 로컬에서 작업할 때는 저장소 루트 기준으로 다음을 실행합니다. 인증 명령은 [최초 세팅 1단계](infrastructure-setup.md#1-도구aws-인증-준비)에서 등록한 `team2-dev` 프로필 기준입니다.
 
 ```bash
 export AWS_PROFILE=team2-dev

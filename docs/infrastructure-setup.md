@@ -175,7 +175,7 @@ export TF_VAR_avatar_cloudfront_public_key_pem="$(cat infra/dev/avatar-public.pe
 
 ```hcl
 enable_avatar_uploads        = true
-avatar_bucket_name           = "team2-dev-avatars-REPLACE_ME_ACCOUNT_ID"
+avatar_bucket_name           = "pauz-dev-avatars-REPLACE_ME_ACCOUNT_ID"
 avatar_signing_key_parameter = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
 ```
 
@@ -187,49 +187,9 @@ AWS 무료 플랜 계정에서 지원하는 일반 CloudFront 배포 기능을 �
 
 #### 기존 EC2에 사진 저장소 추가
 
-Parameter Store 구성이 적용된 개발 환경에 사진 저장소를 추가할 때는 아래 plan으로 사진 관련 리소스와 필요한 의존 리소스만 선택합니다. 기존 `avatar_signing_key_parameter` 설정을 유지하면 EC2 ID와 기존 서비스 설정도 유지할 수 있습니다. Parameter Store로 전환하거나 파라미터 경로를 변경하는 경우 전체 plan·apply가 필요합니다. [Terraform 리소스 대상 지정](https://developer.hashicorp.com/terraform/cli/commands/plan#resource-targeting)
+GitHub Actions의 `TF_DEV_TFVARS`에 동일한 아바타 설정값을 반영하고 [애플리케이션 비밀값 등록](#애플리케이션-비밀값-등록)에 따라 사진 서명 키를 등록합니다. PR에서 전체 plan의 S3·CloudFront·IAM 변경 내역을 확인합니다. main에 병합되면 Apply와 애플리케이션 배포가 이어집니다.
 
-```bash
-terraform -chdir=infra/dev plan -out=tfplan \
-  -target=aws_s3_bucket_policy.avatars \
-  -target=aws_s3_bucket_ownership_controls.avatars \
-  -target=aws_s3_bucket_server_side_encryption_configuration.avatars \
-  -target=aws_s3_bucket_cors_configuration.avatars \
-  -target=aws_iam_role_policy.avatars
-terraform -chdir=infra/dev show tfplan
-```
-
-S3·CloudFront·사진 IAM 권한의 추가 내역을 확인하고 `aws_instance.app`이나 기존 RDS 등의 변경이 없다면 검토한 plan을 적용합니다.
-
-```bash
-terraform -chdir=infra/dev apply tfplan
-rm infra/dev/tfplan
-terraform -chdir=infra/dev output -raw avatar_application_properties
-```
-
-최초 환경 구축 시에는 4단계의 전체 plan·apply를 사용합니다. 사진 관련 리소스 추가를 완료한 이후에는 다음 변경 시 전체 plan으로 인프라 상태를 확인합니다.
-
-#### 기존 EC2에서 앱 설정 연결
-
-앱 설정을 연결하기 전에 [애플리케이션 비밀값 등록](#애플리케이션-비밀값-등록)에 따라 사진 서명 키를 등록합니다.
-
-Spring Boot는 기존 서비스의 작업 디렉터리(`/var/lib/team2`) 아래 `config/*/`에 위치한 프로필별 외부 설정을 읽습니다. Terraform의 `avatar_application_properties` 출력 전체를 SSM Session Manager로 접속한 기존 EC2의 `/var/lib/team2/config/avatar/application-prod.properties`에 저장합니다. [Spring Boot 외부 설정](https://docs.spring.io/spring-boot/reference/features/external-config.html)
-
-```bash
-sudo install -d -o team2 -g team2 -m 0750 /var/lib/team2/config/avatar
-sudo tee /var/lib/team2/config/avatar/application-prod.properties > /dev/null
-```
-
-`tee` 실행 후 Terraform에서 출력한 설정 전체를 붙여넣고 `Ctrl+D`를 누릅니다. 앱이 읽을 수 있도록 권한을 지정하고 기존 서비스만 재시작합니다.
-
-```bash
-sudo chown root:team2 /var/lib/team2/config/avatar/application-prod.properties
-sudo chmod 0640 /var/lib/team2/config/avatar/application-prod.properties
-sudo systemctl restart team2-server
-curl --fail http://localhost:8080/actuator/health
-```
-
-사진 업로드 인프라를 비활성화하는 환경에서는 `avatar_application_properties` 출력의 `app.member.avatar-uploads.enabled=false`를 같은 파일에 적용해 앱 설정을 맞춥니다.
+Terraform은 `/team2/dev/AVATAR_*` String 파라미터를 생성하고 `server-start.py`가 앱 시작 시 읽습니다. `enable_avatar_uploads=false`인 경우에는 비활성화 값만 저장합니다. 아바타 설정을 바꿔도 EC2 사용자 데이터에 설정을 다시 넣을 필요가 없습니다.
 
 ## 3. State 버킷 생성·S3 이전
 
@@ -381,30 +341,37 @@ aws --profile team2-dev --region ap-northeast-2 ssm describe-parameters \
 
 카카오 앱 ID와 어드민 키는 JWT 키와 같은 방식으로 `/team2/dev/secrets/KAKAO_APP_ID` · `/team2/dev/secrets/KAKAO_ADMIN_KEY`에 `SecureString`(전용 KMS 키)으로 등록합니다. 서버 설정에 따로 넣을 값은 없습니다.
 
-프로필 사진 업로드를 활성화한 경우 [앱 설정 연결](#기존-ec2에서-앱-설정-연결)의 외부 설정 파일도 준비합니다. EC2를 교체하면 새 인스턴스에 다시 적용합니다.
+프로필 사진 업로드 설정은 Terraform이 관리하는 String 파라미터에서 앱 시작 시 읽습니다.
 
 ### GitHub Variables 등록·첫 배포
 
-저장소의 **Settings → Secrets and variables → Actions → Variables**에 `github_variables` 출력의 키와 값을 등록합니다.
+먼저 State 버킷과 dev 인프라가 구성된 AWS 계정에서 Terraform 실행 역할을 생성합니다. `--dev-bucket-prefix`는 배포·사진 버킷에 사용하는 공통 접두사입니다. State 버킷은 이 접두사와 분리되어야 합니다.
+
+```bash
+python3 scripts/infra/configure_terraform_roles.py \
+  --profile team2-dev --state-bucket "$STATE_BUCKET" --dev-bucket-prefix pauz-dev-
+python3 scripts/infra/configure_terraform_roles.py \
+  --profile team2-dev --state-bucket "$STATE_BUCKET" --dev-bucket-prefix pauz-dev- --apply
+```
+
+첫 명령은 AWS IAM Access Analyzer로 정책을 검증하고, 두 번째 명령은 검증 후 IAM 역할을 생성하거나 갱신합니다. Terraform이 관리하는 기존 OIDC provider는 그대로 사용합니다. 새로운 AWS 서비스나 버킷 이름을 사용할 경우 두 역할의 정책 범위도 함께 검토합니다.
+
+저장소의 **Settings → Secrets and variables → Actions → Variables**에 다음 값을 등록합니다.
 
 | Variable | 초기 설정 |
 |---|---|
-| `AWS_REGION` | 출력값 (`ap-northeast-2`) |
-| `DEV_DEPLOY_ROLE_ARN` | 생성된 GitHub 배포 역할 ARN |
-| `DEV_EC2_INSTANCE_ID` | 생성된 EC2 ID |
-| `DEV_ARTIFACT_BUCKET` | 생성된 배포 버킷 이름 |
-| `DEV_SSM_DOCUMENT_NAME` | 출력값 (`team2-dev-deploy`) |
-| `DEV_API_URL` | 도메인 연결 전 빈 값 |
-| `DEV_DEPLOY_ENABLED` | 처음에는 `false`, 설정 확인 후 `true` |
+| `AWS_REGION` | `ap-northeast-2` |
+| `TF_STATE_BUCKET` | 기존 `dev/terraform.tfstate`가 있는 버킷 이름 |
+| `TF_DEV_TFVARS` | 기존 dev `terraform.tfvars`의 실제 비밀값이 아닌 설정을 JSON 객체로 변환한 값 |
+| `TF_PLAN_ROLE_ARN` | 생성된 `team2-terraform-plan` 역할 ARN |
+| `TF_APPLY_ROLE_ARN` | 생성된 `team2-terraform-apply` 역할 ARN |
 
-AWS Access Key·DB 비밀번호·SSH 키를 GitHub Secrets에 등록하는 단계는 없습니다.
-`github_variables`의 `DEV_DEPLOY_ENABLED` 출력은 항상 `false`이므로 이후 출력값 갱신 시 기존 활성화 설정을 확인합니다.
+AWS Access Key·DB 비밀번호·SSH 키·서명 개인 키는 GitHub Variables에 넣지 않습니다. 이미 구축한 환경이라면 기존 설정과 State가 일치하는지 먼저 plan의 변경 내역을 확인합니다. `TF_DEV_TFVARS`에는 `aws_account_id`와 필요한 입력을 포함하고 `existing_github_oidc_provider_arn`은 기존 State의 provider 관리 여부에 맞춥니다.
 
-워크플로를 포함한 PR을 `develop`으로 머지하면 CI 통과 후 배포됩니다. 이미 머지했다면 최신 develop 실행의 **Re-run all jobs**로 시작할 수 있습니다.
-기본 브랜치에도 워크플로가 있으면 **Run workflow → develop**도 가능합니다. 개발 CD는 `develop`에서 동작합니다.
+원본 저장소의 develop/main 대상 PR에서 실제 Terraform plan을 확인합니다. `main` 병합 후 CI가 통과하면 Terraform apply와 앱 배포가 연속 실행됩니다. 수동 실행은 **Run workflow → main**에서 가능합니다. Apply 이후 EC2 ID, 배포 역할, 버킷, SSM 문서와 API URL은 Terraform의 `github_variables` 출력에서 전달되므로 별도 갱신이 필요 없습니다.
 
-Actions에서 `App CI`·`Terraform and deployment checks`·`Deploy dev via SSM`의 성공을 확인합니다.
-배포 성공에는 EC2 내부 health 확인이 포함됩니다. 브랜치 보호의 필수 검사에는 앞의 두 CI 검사를 등록합니다.
+Actions에서 `App CI`·`Terraform and deployment checks`·`Terraform Plan and Apply`·`Deploy via SSM`의 성공을 확인합니다.
+배포 성공에는 EC2 내부 health 확인이 포함됩니다. 브랜치 보호의 필수 검사에는 `App CI`와 `Terraform and deployment checks`를 등록합니다.
 
 ## 6. 도메인·HTTPS 연결
 
@@ -414,8 +381,8 @@ Actions에서 `App CI`·`Terraform and deployment checks`·`Deploy dev via SSM`�
 terraform -chdir=infra/dev output -raw public_ip
 ```
 
-dev 입력값의 `api_domain`·`frontend_origin`을 실제 값으로 바꾸고 `enable_https=true`로 설정합니다.
-[로컬 변경 반영 순서](infrastructure.md#로컬에서-인프라-변경-반영)로 적용한 뒤, 새 EC2 ID와 HTTPS API 주소를 GitHub Variables에 갱신하고 앱을 재배포합니다.
+dev 입력값의 `api_domain`·`frontend_origin`을 실제 값으로 바꾸고 `enable_https=true`로 설정합니다. GitHub Actions `TF_DEV_TFVARS`에 같은 값을 반영합니다.
+main의 Terraform apply 이후 새 EC2 ID와 HTTPS API 주소가 자동으로 전달되며 앱을 재배포합니다.
 이 변경에서는 EC2가 교체됩니다. `DEV_API_URL`은 `https://실제-API-도메인` 형식이며, Caddy 인증서 발급 후 외부 HTTPS health까지 배포 검증에 포함됩니다.
 
 ## 7. 기존 환경 연결
@@ -429,6 +396,6 @@ terraform -chdir=infra/bootstrap init -backend-config=backend.hcl -lockfile=read
 terraform -chdir=infra/dev init -backend-config=backend.hcl -lockfile=readonly
 ```
 
-이후의 변경 작업은 [로컬 변경 반영 순서](infrastructure.md#로컬에서-인프라-변경-반영)를 따릅니다.
+이후의 일반 변경 작업은 [GitHub Actions 배포 절차](#github-variables-등록첫-배포)를 따릅니다. 로컬에서 확인하려면 [로컬 변경 반영 순서](infrastructure.md#로컬에서-인프라-변경-반영)를 참고합니다.
 
-기존 환경을 Parameter Store 기반으로 전환하는 경우 EC2 시작 설정이 변경되어 EC2가 교체됩니다. 기존 서명 키를 확보하고 Terraform plan을 검토한 후 적용합니다. 새 EC2에 JAR을 배포하기 전에 [애플리케이션 비밀값 등록](#애플리케이션-비밀값-등록)과 [앱 설정](#앱-설정)을 완료하고 변경된 EC2 ID를 GitHub Variables에 갱신합니다.
+기존 환경을 Parameter Store 기반으로 전환하는 경우 EC2 시작 설정이 변경되어 EC2가 교체될 수 있습니다. 기존 서명 키와 필요한 비밀값을 등록하고 Terraform plan을 검토한 후 적용합니다. 새 EC2에 대한 JAR 배포는 main의 Apply가 성공한 뒤 이어집니다.
