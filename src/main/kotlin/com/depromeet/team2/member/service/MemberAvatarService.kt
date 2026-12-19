@@ -2,8 +2,14 @@ package com.depromeet.team2.member.service
 
 import com.depromeet.team2.member.config.DefaultAvatarCatalog
 import com.depromeet.team2.member.dto.AvatarAccess
+import com.depromeet.team2.member.dto.AvatarUpload
+import com.depromeet.team2.member.dto.CreateAvatarUploadRequest
 import com.depromeet.team2.member.dto.DefaultAvatarResponse
+import com.depromeet.team2.member.dto.PresignedAvatarUpload
 import com.depromeet.team2.member.exception.MemberAvatarStorageUnavailableException
+import com.depromeet.team2.member.exception.MemberAvatarUploadMismatchException
+import com.depromeet.team2.member.exception.MemberAvatarUploadNotReadyException
+import com.depromeet.team2.member.repository.AvatarUploadRepository
 import com.depromeet.team2.member.repository.MemberProfileRepository
 import com.depromeet.team2.member.storage.AvatarJpeg
 import com.depromeet.team2.member.storage.AvatarStorage
@@ -13,7 +19,6 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
-import org.springframework.web.multipart.MultipartFile
 import software.amazon.awssdk.core.exception.SdkException
 import java.time.Clock
 import java.time.Duration
@@ -25,6 +30,7 @@ class MemberAvatarService(
     private val avatars: DefaultAvatarCatalog,
     private val storageProvider: ObjectProvider<AvatarStorage>,
     private val profiles: MemberProfileRepository,
+    private val uploads: AvatarUploadRepository,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -38,24 +44,38 @@ class MemberAvatarService(
         return AvatarAccess(storage().signedUrl(uploadId, expiresAt), expiresAt)
     }
 
-    fun save(image: MultipartFile): String {
-        val jpeg = AvatarJpeg.sanitize(image)
-        val storage = storage()
-        val id = UUID.randomUUID()
-        TransactionSynchronizationManager.registerSynchronization(
-            object : TransactionSynchronization {
-                override fun afterCompletion(status: Int) {
-                    if (status == TransactionSynchronization.STATUS_ROLLED_BACK) deleteIfPossible(storage, id)
-                }
-            },
-        )
+    fun presignUpload(
+        id: UUID,
+        request: CreateAvatarUploadRequest,
+    ): PresignedAvatarUpload =
         try {
-            storage.put(id, jpeg)
+            storage().presignUpload(id, request.contentLength, request.checksumSha256, Duration.ofMinutes(5))
         } catch (error: SdkException) {
-            log.warn("프로필 사진 저장 실패 type={}", error.javaClass.simpleName)
+            log.warn("프로필 사진 업로드 URL 발급 실패 type={}", error.javaClass.simpleName)
             throw MemberAvatarStorageUnavailableException
         }
-        return "$UPLOAD_PREFIX$id"
+
+    fun verifyUpload(upload: AvatarUpload) {
+        val storage = storage()
+        try {
+            val matches =
+                storage.matchesUpload(upload.id, upload.contentLength, upload.checksumSha256)
+                    ?: throw MemberAvatarUploadNotReadyException
+            if (!matches) throw MemberAvatarUploadMismatchException
+            val header = storage.readJpegHeader(upload.id) ?: throw MemberAvatarUploadNotReadyException
+            AvatarJpeg.validateHeader(header)
+        } catch (error: SdkException) {
+            log.warn("프로필 사진 업로드 확인 실패 type={}", error.javaClass.simpleName)
+            throw MemberAvatarStorageUnavailableException
+        }
+    }
+
+    fun uploadedAvatarId(id: UUID): String = "$UPLOAD_PREFIX$id"
+
+    fun deleteUpload(avatarId: String) {
+        val id = uploadId(avatarId) ?: return
+        val storage = storageProvider.ifAvailable ?: return
+        deleteIfPossible(storage, id)
     }
 
     fun deleteAfterCommit(avatarId: String) {
@@ -72,9 +92,10 @@ class MemberAvatarService(
     fun deleteUnreferencedUploads() {
         val storage = storageProvider.ifAvailable ?: return
         val cutoff = clock.instant().minus(Duration.ofHours(24))
+        uploads.deleteExpired(cutoff)
         try {
             storage.uploadsBefore(cutoff).forEach { id ->
-                if (!profiles.existsByAvatarId("$UPLOAD_PREFIX$id")) deleteIfPossible(storage, id)
+                if (!profiles.existsByAvatarId(uploadedAvatarId(id))) deleteIfPossible(storage, id)
             }
         } catch (error: SdkException) {
             log.warn("프로필 사진 정리 대상 조회 실패 type={}", error.javaClass.simpleName)
@@ -90,7 +111,7 @@ class MemberAvatarService(
         try {
             storage.delete(id)
         } catch (error: RuntimeException) {
-            log.warn("교체된 프로필 사진 삭제 실패 type={}", error.javaClass.simpleName)
+            log.warn("프로필 사진 삭제 실패 type={}", error.javaClass.simpleName)
         }
     }
 

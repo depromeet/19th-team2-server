@@ -1,9 +1,10 @@
 package com.depromeet.team2.member.controller
 
-import com.depromeet.team2.global.exception.InvalidRequestException
 import com.depromeet.team2.global.payload.ApiResponse
 import com.depromeet.team2.global.payload.ErrorResponse
 import com.depromeet.team2.global.payload.SuccessCode
+import com.depromeet.team2.member.dto.AvatarUploadResponse
+import com.depromeet.team2.member.dto.CreateAvatarUploadRequest
 import com.depromeet.team2.member.dto.CreateMemberProfileRequest
 import com.depromeet.team2.member.dto.MemberProfileResponse
 import com.depromeet.team2.member.dto.UpdateMemberProfileRequest
@@ -20,15 +21,14 @@ import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
-import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.multipart.MultipartFile
-import org.springframework.web.multipart.MultipartHttpServletRequest
 import java.net.URI
 import java.security.Principal
+import java.util.UUID
 import io.swagger.v3.oas.annotations.responses.ApiResponse as OpenApiResponse
 
 @RestController
@@ -88,21 +88,27 @@ class MemberProfileController(
     ): ResponseEntity<ApiResponse<MemberProfileResponse>> =
         profileResponse(profiles.update(principal.name.toLong(), request))
 
-    @PostMapping("/avatar", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    @PostMapping("/avatar/uploads", consumes = [MediaType.APPLICATION_JSON_VALUE])
     @Operation(
-        summary = "내 프로필 사진 업로드",
-        description = "긴 변이 1,024px 이하인 최대 5MB의 JPEG 한 장을 image 필드에 보냅니다.",
+        summary = "내 프로필 사진 업로드 URL 발급",
+        description = "단말에서 변환한 최대 5MB JPEG의 바이트 수와 Base64 SHA-256을 입력합니다. 발급된 URL에 PUT 요청합니다.",
+        responses = [OpenApiResponse(responseCode = "201", description = "업로드 URL 발급", useReturnTypeSchema = true)],
     )
-    fun uploadAvatar(
+    fun createAvatarUpload(
         principal: Principal,
-        @RequestPart("image") image: MultipartFile,
-        request: MultipartHttpServletRequest,
-    ): ResponseEntity<ApiResponse<MemberProfileResponse>> {
-        if (request.multiFileMap.values.sumOf { it.size } != 1) {
-            throw InvalidRequestException("image", "사진 파일은 한 장만 올릴 수 있습니다.")
+        @Valid @RequestBody request: CreateAvatarUploadRequest,
+    ): ResponseEntity<ApiResponse<AvatarUploadResponse>> =
+        ApiResponse.of(SuccessCode.CREATED, profiles.createAvatarUpload(principal.name.toLong(), request)) {
+            it.cacheControl = CacheControl.noStore().headerValue
         }
-        return profileResponse(profiles.uploadAvatar(principal.name.toLong(), image))
-    }
+
+    @PostMapping("/avatar/uploads/{uploadId}/complete")
+    @Operation(summary = "내 프로필 사진 업로드 확정", description = "S3 PUT 성공 후 호출하여 프로필에 사진을 연결합니다.")
+    fun completeAvatarUpload(
+        principal: Principal,
+        @PathVariable uploadId: UUID,
+    ): ResponseEntity<ApiResponse<MemberProfileResponse>> =
+        profileResponse(profiles.completeAvatarUpload(principal.name.toLong(), uploadId))
 
     private fun profileResponse(
         profile: MemberProfileResponse,

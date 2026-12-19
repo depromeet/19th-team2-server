@@ -74,7 +74,7 @@ SQL
   - `app.cors.allowed-origins`: 허용할 프론트 origin 목록. 공개되는 값이라 yaml 에 바로 적습니다
 - `src/main/resources/application-prod.yaml`: 운영(RDS) 접속 정보를 환경 변수로 받습니다. `SPRING_PROFILES_ACTIVE=prod` 로 실행합니다.
 - `src/main/resources/default-avatars.json`: 기본 이미지의 `avatarId`와 공개 HTTPS 주소인 `avatarUrl`을 함께 관리합니다. `selectable: false`로 지정하면 새 배정과 선택에서 제외되고 기존 프로필에서는 계속 조회됩니다. 이 경우 JSON 항목과 이미지 파일을 함께 보관합니다. 목록 변경은 다음 서버 배포에 반영됩니다.
-- `src/main/resources/missions.json`: 공통 미션의 `missionId`·`title`·`description`을 관리합니다. 로그인한 앱은 프로필 생성 전에도 `GET /api/v1/missions`에서 파일 순서대로 전체 목록을 조회할 수 있습니다. 프로필 생성 후에는 `GET /api/v1/me/mission-settings`의 `disabledMissionIds`로 각 미션의 상태를 표시합니다. 서버는 같은 카탈로그로 설정 변경과 신규 수행 기록의 ID를 검증합니다. 예시 목록을 교체하면 다음 서버 배포에 반영됩니다.
+- `mission/entity/Mission.kt`: enum으로 공통 미션의 `id`·`title`·`description`을 관리합니다. 로그인한 앱은 프로필 생성 전에도 `GET /api/v1/missions`에서 enum 선언 순서대로 전체 목록을 조회할 수 있습니다. 프로필 생성 후에는 `GET /api/v1/me/mission-settings`의 `disabledMissionIds`로 각 미션의 상태를 표시합니다. 서버는 같은 카탈로그로 설정 변경과 신규 수행 기록의 ID를 검증합니다. API의 `missionId`와 DB에는 enum의 `id`를 사용하므로 배포한 미션의 ID는 유지합니다. 목록 변경은 다음 서버 배포에 반영됩니다.
 
 ## 타임존
 
@@ -100,7 +100,15 @@ SQL
 
 ## 프로필 사진 저장소 연결
 
-기본 이미지 목록은 `GET /api/v1/profile-avatars`에서 조회합니다. 사진 저장소를 연결한 환경에서는 `POST /api/v1/me/profile/avatar`의 multipart `image` 필드에 긴 변 1,024px 이하, 5MB 이하의 JPEG 한 장을 보냅니다. 업로드 저장소를 켜지 않은 환경은 유효한 업로드 요청에 `503 MEMBER_AVATAR_STORAGE_UNAVAILABLE`을 반환합니다.
+기본 이미지 목록은 `GET /api/v1/profile-avatars`에서 조회합니다. 프로필 사진은 단말에서 긴 변 1,024px 이하, 5MiB 이하의 JPEG로 변환하고 EXIF 등 개인정보를 포함한 메타데이터를 제거한 뒤 S3로 직접 올립니다. 업로드 저장소를 켜지 않은 환경은 유효한 업로드 요청에 `503 MEMBER_AVATAR_STORAGE_UNAVAILABLE`을 반환합니다.
+
+### 단말 업로드 흐름
+
+1. 변환한 JPEG 바이트 수(`contentLength`)와 해당 바이트의 SHA-256을 표준 Base64로 인코딩한 값(`checksumSha256`)을 JSON으로 `POST /api/v1/me/profile/avatar/uploads`에 보냅니다. 로그인 및 프로필 생성이 필요합니다. 응답(`201`)의 `result`에는 `uploadId`, `uploadUrl`, `headers`, `uploadUrlExpiresAt`(5분), `completeBy`(그 후 10분)가 포함됩니다.
+2. `uploadUrl`에 JPEG 바이트를 본문으로 `PUT`합니다. 응답의 `headers`를 모두 그대로 사용합니다. `Content-Length`는 HTTP 클라이언트가 동일한 바이트 수로 설정하면 됩니다. S3에는 백엔드의 JWT를 보내지 않습니다. S3는 서명된 JPEG 타입, 크기, SHA-256과 `If-None-Match: *`를 확인합니다. 재시도 시 S3가 `412`를 반환하면 이미 해당 객체가 존재하므로 완료 요청으로 확인할 수 있습니다.
+3. S3 업로드가 완료되면 `POST /api/v1/me/profile/avatar/uploads/{uploadId}/complete`를 요청합니다. 요청 본문은 없습니다. 응답(`200`)의 `result`에는 새로운 `avatarId`, CloudFront 서명 조회 URL 및 기존 프로필 정보가 있습니다. 현재 프로필에 이미 반영된 동일 요청은 재전송할 수 있습니다. 이후 교체된 사진의 완료 요청은 `409 MEMBER_AVATAR_UPLOAD_ALREADY_COMPLETED`를 반환합니다.
+
+서버는 완료 시 S3 HEAD로 업로드 크기·타입·SHA-256을 확인하고 최대 64KiB의 JPEG 헤더만 읽어 형식과 크기를 확인합니다. 전체 이미지 디코딩, 리사이징과 메타데이터 제거는 단말이 담당합니다. 발급과 완료 API는 같은 로그인 계정에서 요청해야 하며, Presigned URL과 헤더는 만료 전에 외부로 공유하지 않습니다. 직접 업로드 완료 시 파일 확인과 이전 객체 삭제는 프로필 교체 트랜잭션 밖에서 수행합니다. 교체가 커밋되면 이전 객체를 삭제하고, DB 롤백 시 새 객체를 유지해 완료 요청을 재시도할 수 있습니다. 24시간이 지난 미참조 객체와 만료 후 24시간이 지난 업로드 요청은 매일 정리합니다.
 
 | 환경 변수 | 값 |
 |---|---|
@@ -111,7 +119,19 @@ SQL
 | `AVATAR_CLOUDFRONT_PUBLIC_KEY_ID` | 업로드 경로에 연결한 신뢰 키 그룹의 공개 키 ID |
 | `AVATAR_SIGNING_KEY_PARAMETER` | RSA-2048 개인 키의 PKCS#8 DER를 Base64로 인코딩해 저장한 Parameter Store `SecureString` 이름 |
 
-배포 시 JVM에 위 설정을 전달하세요. 서버는 실행 역할로 지정한 SSM 파라미터를 시작할 때 읽습니다. 실행 역할에는 해당 파라미터의 `ssm:GetParameter`, `avatars/uploads/` 아래 객체의 쓰기·삭제와 해당 접두사의 버킷 목록 권한이 필요합니다. CloudFront는 OAC로 비공개 버킷을 읽고, `/avatars/uploads/*` 경로에 신뢰 키 그룹을 연결해 서명 조회를 요구하고 캐싱을 끕니다. [S3 원본 접근 제어](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) · [CloudFront 서명 URL](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-signed-urls.html)
+배포 시 JVM에 위 설정을 전달하세요. 서버는 실행 역할로 지정한 SSM 파라미터를 시작할 때 읽습니다. 실행 역할에는 해당 파라미터의 `ssm:GetParameter`, `avatars/uploads/*`에 대한 `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `avatars/uploads/` 및 그 하위 접두사의 `s3:ListBucket` 권한이 필요합니다. S3 PUT 서명은 같은 실행 역할의 자격 증명으로 발급합니다. SSE-KMS를 사용한다면 업로드와 HEAD 체크섬 조회에 필요한 KMS 권한도 부여합니다. CloudFront는 OAC로 비공개 버킷을 읽고, `/avatars/uploads/*` 경로에 신뢰 키 그룹을 연결해 서명 조회를 요구합니다. [S3 Presigned URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) · [CloudFront 서명 URL](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-signed-urls.html)
+
+브라우저에서도 S3 직접 업로드를 지원하는 환경이라면 비공개 버킷의 CORS에 해당 웹 origin, `PUT` 메서드와 `content-type`, `content-length`, `cache-control`, `if-none-match`, `x-amz-checksum-sha256` 헤더를 허용합니다. 네이티브 앱에는 브라우저 CORS 설정이 적용되지 않습니다.
+
+### CloudFront 이미지 캐싱
+
+`/avatars/uploads/*`의 CloudFront 캐시 동작에 다음 설정을 적용합니다.
+
+- 캐시 정책의 최소 TTL은 0초, 기본 TTL은 0초, 최대 TTL은 900초로 설정합니다. 새 S3 객체의 `Cache-Control: max-age=0, s-maxage=900, must-revalidate`에 따라 엣지에서 15분간 캐싱합니다.
+- 캐시 키에는 헤더·쿠키·쿼리 문자열을 포함하지 않고 이미지 경로를 사용합니다. 신뢰 키 그룹의 서명 검증은 캐시 적중 시에도 적용됩니다.
+- 응답 헤더 정책에서 클라이언트에 전달하는 `Cache-Control`을 `private, no-store`로 덮어쓰고 `X-Content-Type-Options: nosniff`를 설정합니다. 프로필 사진의 서명 조회 URL 유효 기간은 15분입니다. [CloudFront 캐시 정책](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cache-key-understand-cache-policy.html) · [응답 헤더 정책](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/modifying-response-headers.html)
+- 기존 S3 객체에는 이전 `no-store` 메타데이터가 남아 있습니다. 기존 사진에도 캐싱을 적용하려면 S3에서 해당 객체의 메타데이터를 교체하면서 `Content-Type`과 다른 메타데이터를 보존하고 새 `Cache-Control`을 지정합니다.
+- 사진 교체 후 기존 서명 URL은 만료 시점까지 캐시에서 조회될 수 있습니다. 즉시 제거가 필요한 경우 해당 객체 경로의 CloudFront 캐시 무효화를 실행합니다.
 
 ## 알아둘 것: ktlint 와 Kotlin 버전
 

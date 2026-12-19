@@ -73,15 +73,17 @@ class SwaggerConfigTest {
     }
 
     @Test
-    fun `신규 API 문서에 파일 업로드와 재요청 응답을 제공한다`() {
-        val upload = "$.paths['/api/v1/me/profile/avatar'].post"
+    fun `신규 API 문서에 직접 업로드와 재요청 응답을 제공한다`() {
+        val upload = "$.paths['/api/v1/me/profile/avatar/uploads'].post"
+        val complete = "$.paths['/api/v1/me/profile/avatar/uploads/{uploadId}/complete'].post"
         val restrictions = "$.paths['/api/v1/me/app-restrictions'].post"
         val attempts = "$.paths['/api/v1/me/mission-attempts'].post"
         mockMvc.get("/v3/api-docs").andExpect {
             status { isOk() }
-            jsonPath("$upload.requestBody.content['multipart/form-data'].schema.properties.image.format") {
-                value("binary")
-            }
+            jsonPath("$upload.requestBody.content['application/json'].schema") { exists() }
+            jsonPath("$upload.responses['201'].content") { exists() }
+            jsonPath("$complete.parameters[0].name") { value("uploadId") }
+            jsonPath("$complete.responses['200'].content") { exists() }
             jsonPath("$restrictions.responses['200'].content") { exists() }
             jsonPath("$restrictions.responses['201'].content") { exists() }
             jsonPath("$attempts.responses['200'].content") { exists() }

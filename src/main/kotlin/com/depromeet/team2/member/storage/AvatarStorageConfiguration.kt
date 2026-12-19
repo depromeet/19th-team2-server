@@ -9,6 +9,7 @@ import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import software.amazon.awssdk.services.ssm.SsmClient
 import software.amazon.awssdk.services.ssm.model.ParameterType
 import java.net.URI
@@ -59,8 +60,13 @@ class AvatarStorageConfiguration(
             .build()
 
     @Bean
-    fun avatarStorage(s3: S3Client): AvatarStorage =
-        S3AvatarStorage(s3, bucket, cloudFrontUrl, publicKeyId, readSigningKey())
+    fun avatarS3Presigner(): S3Presigner = S3Presigner.builder().region(awsRegion).build()
+
+    @Bean
+    fun avatarStorage(
+        s3: S3Client,
+        presigner: S3Presigner,
+    ): AvatarStorage = S3AvatarStorage(s3, presigner, bucket, cloudFrontUrl, publicKeyId, readSigningKey())
 
     private fun readSigningKey(): PrivateKey {
         val parameter =

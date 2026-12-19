@@ -1,29 +1,15 @@
 package com.depromeet.team2.mission.service
 
 import com.depromeet.team2.mission.dto.MissionResponse
+import com.depromeet.team2.mission.entity.Mission
 import com.depromeet.team2.mission.exception.UnknownMissionIdException
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.core.io.Resource
 import org.springframework.stereotype.Component
-import tools.jackson.core.type.TypeReference
-import tools.jackson.databind.ObjectMapper
 
 @Component
-class MissionCatalog(
-    mapper: ObjectMapper,
-    @Value("classpath:missions.json") resource: Resource,
-) {
+class MissionCatalog {
     private val missions =
-        resource.inputStream.use { input ->
-            val entries = mapper.readValue(input, object : TypeReference<List<MissionResponse?>>() {})
-            require(entries.isNotEmpty()) { "At least one mission must be configured" }
-            entries.map { entry ->
-                requireNotNull(entry) { "Mission entries must be objects" }
-                require(entry.missionId.isNotBlank() && entry.title.isNotBlank() && entry.description.isNotBlank()) {
-                    "Mission IDs, titles, and descriptions must be non-blank"
-                }
-                entry
-            }
+        Mission.entries.map { MissionResponse(it.id, it.title, it.description) }.also {
+            require(it.isNotEmpty()) { "At least one mission must be configured" }
         }
 
     private val missionIds =

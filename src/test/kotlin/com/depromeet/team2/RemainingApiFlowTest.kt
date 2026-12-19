@@ -1,6 +1,8 @@
 package com.depromeet.team2
 
+import com.depromeet.team2.member.dto.PresignedAvatarUpload
 import com.depromeet.team2.member.service.MemberAvatarService
+import com.depromeet.team2.member.storage.AvatarJpeg
 import com.depromeet.team2.member.storage.AvatarStorage
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -21,19 +23,21 @@ import org.springframework.http.HttpMethod.PUT
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.mock.web.MockHttpServletResponse
-import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import software.amazon.awssdk.core.exception.SdkClientException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -292,45 +296,56 @@ class RemainingApiFlowTest {
     }
 
     @Test
-    fun `사진을 검증하고 교체가 확정된 뒤 기존 사진을 정리한다`() {
+    fun `단말이 S3로 직접 올린 사진을 검증하고 교체 확정 뒤 기존 사진을 정리한다`() {
         val token = login(createProfile = false)
         val defaults = call(GET, DEFAULT_AVATARS, token, expected = 200)
         assertEquals("example_avatar", defaults.path(0).path("avatarId").asString())
-        assertEquals("MEMBER_PROFILE_NOT_FOUND", upload(token, jpeg(), 404).path("code").asString())
+        assertEquals("MEMBER_PROFILE_NOT_FOUND", issueUpload(token, jpeg(), 404).path("code").asString())
         call(POST, PROFILE, token, PROFILE_REQUEST, 201)
+        call(POST, AVATAR_UPLOADS, token, """{"contentLength":5242881,"checksumSha256":"${checksum(jpeg())}"}""", 400)
+        call(POST, AVATAR_UPLOADS, token, """{"contentLength":1,"checksumSha256":"invalid"}""", 400)
 
-        val png = imageBytes(width = 1, format = "png")
-        assertEquals("MEMBER_UNSUPPORTED_AVATAR_FORMAT", upload(token, png, 415).path("code").asString())
-        assertEquals(
-            "COMMON_PAYLOAD_TOO_LARGE",
-            upload(token, ByteArray(5 * 1024 * 1024 + 1), 413).path("code").asString(),
-        )
-        call(POST, AVATAR, token, "{}", 415)
-        upload(token, jpeg(1025), 400)
-
-        val metadata = "avatar-original-metadata".toByteArray()
         val raw = jpeg(1024)
-        val rawWithMetadata =
-            raw.copyOfRange(0, 2) +
-                byteArrayOf(0xFF.toByte(), 0xE1.toByte(), 0, (metadata.size + 2).toByte()) +
-                metadata + raw.copyOfRange(2, raw.size)
-        val first = upload(token, rawWithMetadata, 200)
-        val firstId = UUID.fromString(first.path("avatarId").asString().removePrefix("upload_"))
-        assertEquals(NOW.plusSeconds(900).toString(), first.path("avatarUrlExpiresAt").asString())
-        val stored = storage.files.getValue(firstId)
-        assertFalse(String(stored, Charsets.ISO_8859_1).contains(String(metadata)))
-        assertEquals(1024, ImageIO.read(stored.inputStream()).width)
+        val issued = issueUpload(token, raw)
+        val firstId = UUID.fromString(issued.path("uploadId").asString())
+        assertEquals(NOW.plusSeconds(300).toString(), issued.path("uploadUrlExpiresAt").asString())
+        assertEquals(NOW.plusSeconds(900).toString(), issued.path("completeBy").asString())
+        assertEquals(raw.size.toString(), issued.path("headers").path("content-length").asString())
+        assertEquals(checksum(raw), issued.path("headers").path("x-amz-checksum-sha256").asString())
+        assertFalse(firstId in storage.files.keys)
+        assertEquals("MEMBER_AVATAR_UPLOAD_NOT_READY", completeUpload(token, firstId, 409).path("code").asString())
+        assertEquals("MEMBER_AVATAR_UPLOAD_NOT_FOUND", completeUpload(login(), firstId, 404).path("code").asString())
 
-        val beforeFailure = storage.files.keys.toSet()
-        storage.failNextSignature.set(true)
-        upload(token, jpeg(), 500)
-        assertEquals(beforeFailure, storage.files.keys.toSet())
+        storage.uploadFromDevice(firstId, raw)
+        val first = completeUpload(token, firstId)
+        assertEquals("upload_$firstId", first.path("avatarId").asString())
+        assertEquals(NOW.plusSeconds(900).toString(), first.path("avatarUrlExpiresAt").asString())
+        assertTrue(raw.contentEquals(storage.files.getValue(firstId)))
+        assertEquals(first, completeUpload(token, firstId))
+
+        val nextPhoto = jpeg()
+        val nextId = UUID.fromString(issueUpload(token, nextPhoto).path("uploadId").asString())
+        storage.uploadFromDevice(nextId, nextPhoto)
+        storage.failNextVerification.set(true)
+        assertEquals(
+            "MEMBER_AVATAR_STORAGE_UNAVAILABLE",
+            completeUpload(token, nextId, 503).path("code").asString(),
+        )
         assertEquals(first, call(GET, PROFILE, token, expected = 200))
 
-        val next = upload(token, jpeg(), 200)
-        val nextId = UUID.fromString(next.path("avatarId").asString().removePrefix("upload_"))
-        assertFalse(firstId in storage.files.keys)
+        storage.failNextSignature.set(true)
+        completeUpload(token, nextId, 500)
+        assertTrue(firstId in storage.files.keys)
         assertTrue(nextId in storage.files.keys)
+        assertEquals(first, call(GET, PROFILE, token, expected = 200))
+
+        val next = completeUpload(token, nextId)
+        assertEquals("upload_$nextId", next.path("avatarId").asString())
+        assertFalse(firstId in storage.files.keys)
+        assertEquals(
+            "MEMBER_AVATAR_UPLOAD_ALREADY_COMPLETED",
+            completeUpload(token, firstId, 409).path("code").asString(),
+        )
         val orphan = UUID.randomUUID()
         storage.files[orphan] = jpeg()
         storage.createdAt[orphan] = NOW.minusSeconds(86_400)
@@ -341,6 +356,69 @@ class RemainingApiFlowTest {
         val default = call(PATCH, PROFILE, token, """{"avatarId":"example_avatar"}""", 200)
         assertTrue(default.path("avatarUrlExpiresAt").isNull)
         assertFalse(nextId in storage.files.keys)
+    }
+
+    @Test
+    fun `만료되거나 일치하지 않는 업로드와 잘못된 JPEG를 프로필에 연결하지 않는다`() {
+        val token = login()
+        val original = call(GET, PROFILE, token, expected = 200)
+        val png = imageBytes(width = 1, format = "png")
+        val pngId = UUID.fromString(issueUpload(token, png).path("uploadId").asString())
+        storage.uploadFromDevice(pngId, png)
+        assertEquals("MEMBER_UNSUPPORTED_AVATAR_FORMAT", completeUpload(token, pngId, 415).path("code").asString())
+
+        val oversized = jpeg(1025)
+        val oversizedId = UUID.fromString(issueUpload(token, oversized).path("uploadId").asString())
+        storage.uploadFromDevice(oversizedId, oversized)
+        completeUpload(token, oversizedId, 400)
+
+        val mismatched = UUID.fromString(issueUpload(token, jpeg()).path("uploadId").asString())
+        storage.uploadFromDevice(mismatched, jpeg(2))
+        assertEquals("MEMBER_AVATAR_UPLOAD_MISMATCH", completeUpload(token, mismatched, 400).path("code").asString())
+
+        val expiredPhoto = jpeg()
+        val expired = UUID.fromString(issueUpload(token, expiredPhoto).path("uploadId").asString())
+        storage.uploadFromDevice(expired, expiredPhoto)
+        jdbc
+            .sql("UPDATE member_avatar_uploads SET expires_at = :expiresAt WHERE id = :id")
+            .param("expiresAt", NOW.minusSeconds(86_401).atOffset(ZoneOffset.UTC))
+            .param("id", expired)
+            .update()
+        assertEquals("MEMBER_AVATAR_UPLOAD_EXPIRED", completeUpload(token, expired, 409).path("code").asString())
+        assertEquals(original, call(GET, PROFILE, token, expected = 200))
+        storage.createdAt[expired] = NOW.minusSeconds(86_400)
+        avatars.deleteUnreferencedUploads()
+        assertFalse(expired in storage.files.keys)
+        assertEquals("MEMBER_AVATAR_UPLOAD_NOT_FOUND", completeUpload(token, expired, 404).path("code").asString())
+    }
+
+    @Test
+    fun `동시 사진 업로드 검증은 DB 락 없이 수행하고 마지막 프로필 사진만 남긴다`() {
+        val token = login()
+        val before = storage.files.keys.toSet()
+        val data = jpeg()
+        val ids = (1..2).map { UUID.fromString(issueUpload(token, data).path("uploadId").asString()) }
+        ids.forEach { storage.uploadFromDevice(it, data) }
+        val ready = CountDownLatch(2)
+        storage.beforeVerification = {
+            ready.countDown()
+            check(ready.await(5, TimeUnit.SECONDS))
+        }
+        val results =
+            try {
+                Executors.newFixedThreadPool(2).use { executor ->
+                    val uploads = ids.map { id -> executor.submit<JsonNode> { completeUpload(token, id) } }
+                    uploads.map { it.get(10, TimeUnit.SECONDS) }
+                }
+            } finally {
+                storage.beforeVerification = null
+            }
+
+        val current = call(GET, PROFILE, token, expected = 200)
+        val currentId = UUID.fromString(current.path("avatarId").asString().removePrefix("upload_"))
+        assertEquals(2, results.map { it.path("avatarId").asString() }.toSet().size)
+        assertTrue(current in results)
+        assertEquals(before + currentId, storage.files.keys.toSet())
     }
 
     private fun duplicatePosts(
@@ -370,17 +448,28 @@ class RemainingApiFlowTest {
         return results.first()
     }
 
-    private fun upload(
+    private fun issueUpload(
         token: String,
         data: ByteArray,
-        expected: Int,
+        expected: Int = 201,
     ): JsonNode {
-        val image = MockMultipartFile("image", "photo.jpg", "image/jpeg", data)
         val response =
-            mvc
-                .perform(multipart(AVATAR).file(image).header(AUTHORIZATION, "Bearer $token"))
-                .andReturn()
-                .response
+            send(
+                POST,
+                AVATAR_UPLOADS,
+                token,
+                """{"contentLength":${data.size},"checksumSha256":"${checksum(data)}"}""",
+            )
+        if (expected == 201) assertEquals("no-store", response.getHeader(CACHE_CONTROL))
+        return result(response, expected)
+    }
+
+    private fun completeUpload(
+        token: String,
+        id: UUID,
+        expected: Int = 200,
+    ): JsonNode {
+        val response = send(POST, "$AVATAR_UPLOADS/$id/complete", token, null)
         if (expected == 200) assertEquals("no-store", response.getHeader(CACHE_CONTROL))
         return result(response, expected)
     }
@@ -474,14 +563,47 @@ class RemainingApiFlowTest {
     class TestAvatarStorage : AvatarStorage {
         val files = ConcurrentHashMap<UUID, ByteArray>()
         val createdAt = ConcurrentHashMap<UUID, Instant>()
+        val failNextVerification = AtomicBoolean()
         val failNextSignature = AtomicBoolean()
 
-        override fun put(
+        @Volatile var beforeVerification: (() -> Unit)? = null
+
+        override fun presignUpload(
             id: UUID,
-            jpeg: ByteArray,
+            contentLength: Long,
+            checksumSha256: String,
+            validity: Duration,
+        ): PresignedAvatarUpload {
+            check(!TransactionSynchronizationManager.isActualTransactionActive())
+            return PresignedAvatarUpload(
+                "https://uploads.example.invalid/avatars/uploads/$id",
+                mapOf("content-length" to contentLength.toString(), "x-amz-checksum-sha256" to checksumSha256),
+                NOW.plus(validity),
+            )
+        }
+
+        fun uploadFromDevice(
+            id: UUID,
+            data: ByteArray,
         ) {
-            files[id] = jpeg
+            check(files.putIfAbsent(id, data) == null)
             createdAt[id] = NOW
+        }
+
+        override fun matchesUpload(
+            id: UUID,
+            contentLength: Long,
+            checksumSha256: String,
+        ): Boolean? {
+            check(!TransactionSynchronizationManager.isActualTransactionActive())
+            beforeVerification?.invoke()
+            if (failNextVerification.getAndSet(false)) throw SdkClientException.create("Storage unavailable")
+            return files[id]?.let { it.size.toLong() == contentLength && checksum(it) == checksumSha256 }
+        }
+
+        override fun readJpegHeader(id: UUID): ByteArray? {
+            check(!TransactionSynchronizationManager.isActualTransactionActive())
+            return files[id]?.let { it.copyOf(minOf(it.size, AvatarJpeg.MAX_HEADER_BYTES)) }
         }
 
         override fun signedUrl(
@@ -502,11 +624,14 @@ class RemainingApiFlowTest {
     }
 
     companion object {
+        private fun checksum(data: ByteArray): String =
+            Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(data))
+
         private val NOW = Instant.parse("2026-12-15T15:02:00Z")
         private const val PROFILE = "/api/v1/me/profile"
         private const val PROFILE_REQUEST = """{"hourlyRateKrw":12000}"""
         private const val DEFAULT_AVATARS = "/api/v1/profile-avatars"
-        private const val AVATAR = "$PROFILE/avatar"
+        private const val AVATAR_UPLOADS = "$PROFILE/avatar/uploads"
         private const val RESTRICTIONS = "/api/v1/me/app-restrictions"
         private const val MISSION_CATALOG = "/api/v1/missions"
         private const val MISSIONS = "/api/v1/me/mission-settings"

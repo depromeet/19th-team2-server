@@ -1,27 +1,41 @@
 package com.depromeet.team2.member.service
 
 import com.depromeet.team2.member.config.DefaultAvatarCatalog
+import com.depromeet.team2.member.dto.AvatarUpload
+import com.depromeet.team2.member.dto.AvatarUploadResponse
+import com.depromeet.team2.member.dto.CreateAvatarUploadRequest
 import com.depromeet.team2.member.dto.CreateMemberProfileRequest
 import com.depromeet.team2.member.dto.CreateMemberProfileResult
 import com.depromeet.team2.member.dto.MemberProfileResponse
 import com.depromeet.team2.member.dto.UpdateMemberProfileRequest
 import com.depromeet.team2.member.entity.MemberProfile
+import com.depromeet.team2.member.exception.MemberAvatarUploadAlreadyCompletedException
+import com.depromeet.team2.member.exception.MemberAvatarUploadExpiredException
+import com.depromeet.team2.member.exception.MemberAvatarUploadNotFoundException
 import com.depromeet.team2.member.exception.MemberInvalidAvatarIdException
 import com.depromeet.team2.member.exception.MemberProfileAlreadyExistsException
 import com.depromeet.team2.member.exception.MemberProfileNotFoundException
 import com.depromeet.team2.member.exception.MemberProfileRequiredException
+import com.depromeet.team2.member.repository.AvatarUploadRepository
 import com.depromeet.team2.member.repository.MemberProfileRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.web.multipart.MultipartFile
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
+import java.time.Duration
 import java.time.LocalDateTime
+import java.util.UUID
 
 @Service
 class MemberProfileService(
     private val profiles: MemberProfileRepository,
     private val avatars: DefaultAvatarCatalog,
     private val avatarService: MemberAvatarService,
+    private val uploads: AvatarUploadRepository,
+    private val transactions: TransactionTemplate,
+    private val clock: Clock,
 ) {
     @Transactional(readOnly = true)
     fun requireProfile(accountId: Long) {
@@ -64,16 +78,60 @@ class MemberProfileService(
         return response(profile)
     }
 
-    @Transactional
-    fun uploadAvatar(
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun createAvatarUpload(
         accountId: Long,
-        image: MultipartFile,
+        request: CreateAvatarUploadRequest,
+    ): AvatarUploadResponse {
+        if (!profiles.existsById(accountId)) throw MemberProfileNotFoundException
+        val id = UUID.randomUUID()
+        val signed = avatarService.presignUpload(id, request)
+        val completeBy = signed.expiresAt.plus(Duration.ofMinutes(10))
+        uploads.insert(AvatarUpload(id, accountId, request.contentLength, request.checksumSha256, completeBy))
+        return AvatarUploadResponse(id, signed.url, signed.headers, signed.expiresAt, completeBy)
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun completeAvatarUpload(
+        accountId: Long,
+        uploadId: UUID,
     ): MemberProfileResponse {
-        val profile = profiles.findForUpdate(accountId) ?: throw MemberProfileNotFoundException
-        val avatarId = avatarService.save(image)
-        avatarService.deleteAfterCommit(profile.avatarId)
-        profile.update(hourlyRateKrw = null, nickname = null, avatarId = avatarId)
-        return response(profile)
+        if (!profiles.existsById(accountId)) throw MemberProfileNotFoundException
+        val upload = findUpload(accountId, uploadId)
+        if (!upload.completed) {
+            requireUnexpired(upload)
+            avatarService.verifyUpload(upload)
+        }
+
+        val avatarId = avatarService.uploadedAvatarId(uploadId)
+        var previousAvatarId: String? = null
+        val result =
+            checkNotNull(
+                transactions.execute {
+                    val profile = profiles.findForUpdate(accountId) ?: throw MemberProfileNotFoundException
+                    val current = findUpload(accountId, uploadId)
+                    if (current.completed) {
+                        if (profile.avatarId != avatarId) throw MemberAvatarUploadAlreadyCompletedException
+                        return@execute response(profile)
+                    }
+                    requireUnexpired(current)
+                    previousAvatarId = profile.avatarId
+                    profile.update(hourlyRateKrw = null, nickname = null, avatarId = avatarId)
+                    uploads.complete(accountId, uploadId)
+                    response(profile)
+                },
+            )
+        previousAvatarId?.let(avatarService::deleteUpload)
+        return result
+    }
+
+    private fun findUpload(
+        accountId: Long,
+        id: UUID,
+    ): AvatarUpload = uploads.find(accountId, id) ?: throw MemberAvatarUploadNotFoundException
+
+    private fun requireUnexpired(upload: AvatarUpload) {
+        if (!clock.instant().isBefore(upload.expiresAt)) throw MemberAvatarUploadExpiredException
     }
 
     private fun response(profile: MemberProfile): MemberProfileResponse {
