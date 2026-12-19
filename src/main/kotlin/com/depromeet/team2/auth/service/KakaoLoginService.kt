@@ -32,24 +32,27 @@ class KakaoLoginService(
     fun login(kakaoAccessToken: String): KakaoLoginResponse {
         val kakaoId = verify(kakaoAccessToken)
         val accountId = accounts.findOrCreateAccountId(KAKAO_LOGIN_ISSUER, kakaoId.toString())
-        return KakaoLoginResponse(tokens.issue(accountId), hasProfile = profiles.exists(accountId))
+        // 조회가 실패하면 토큰을 발급하지 않도록 먼저 계산한다. (발급 후 실패하면 쓰지 않는 refresh token 이 남음)
+        val hasProfile = profiles.exists(accountId)
+        return KakaoLoginResponse(tokens.issue(accountId), hasProfile)
     }
 
     private fun verify(kakaoAccessToken: String): Long {
         val info =
             try {
                 kakao.getAccessTokenInfo("Bearer $kakaoAccessToken")
+                    ?: throw kakaoUnavailable(null, "카카오 토큰 정보 응답 본문 없음")
             } catch (e: HttpClientErrorException) {
                 if (isInvalidToken(e)) throw KakaoInvalidTokenException
                 throw kakaoUnavailable(e, "카카오 응답 ${e.statusCode.value()} code=${kakaoErrorCode(e)}")
             } catch (e: RestClientException) {
                 throw kakaoUnavailable(e, "카카오 토큰 정보 조회 실패")
             }
+        val kakaoId = info.id?.takeIf { it > 0 }
+        val appId = info.appId ?: throw kakaoUnavailable(null, "카카오 토큰 정보에 app_id 없음")
         // 다른 카카오 앱에서 발급받은 토큰을 가져와 로그인하는 것을 막는다.
-        if (info.appId != properties.appId) {
-            throw KakaoAppMismatchException
-        }
-        return info.id
+        if (appId != properties.appId) throw KakaoAppMismatchException
+        return kakaoId ?: throw kakaoUnavailable(null, "카카오 토큰 정보에 회원번호 없음")
     }
 
     /**
@@ -69,7 +72,7 @@ class KakaoLoginService(
 
     // 카카오 장애 · 시간 초과는 원인을 로그에 남기려고 cause 를 담는다. (5xx 라 응답에는 공통 메시지만 나감)
     private fun kakaoUnavailable(
-        cause: Exception,
+        cause: Exception?,
         detail: String,
     ) = DynamicException(AuthErrorCode.AUTH_KAKAO_UNAVAILABLE, detail = detail, cause = cause)
 

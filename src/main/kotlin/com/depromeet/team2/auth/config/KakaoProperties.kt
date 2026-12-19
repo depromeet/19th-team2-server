@@ -13,6 +13,7 @@ class KakaoProperties(
         requireNotNull(appId.toLongOrNull()?.takeIf { it > 0 }) { "KAKAO_APP_ID must be a positive number" }
 
     init {
-        require(baseUrl.scheme in setOf("https", "http") && baseUrl.host != null) { "Kakao base URL is invalid" }
+        // 카카오 토큰을 Authorization 헤더로 보내므로 평문(http) 전송을 막는다.
+        require(baseUrl.scheme == "https" && baseUrl.host != null) { "Kakao base URL must be an HTTPS URL" }
     }
 }

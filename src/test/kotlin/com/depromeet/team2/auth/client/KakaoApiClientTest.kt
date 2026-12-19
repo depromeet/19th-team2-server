@@ -16,6 +16,8 @@ import org.springframework.web.client.RestClient
 import java.net.URI
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class KakaoApiClientTest {
@@ -33,7 +35,7 @@ class KakaoApiClientTest {
                 withSuccess("""{"id":4242,"expires_in":7199,"app_id":1234}""", MediaType.APPLICATION_JSON),
             )
 
-        val info = client.getAccessTokenInfo("Bearer kakao-token")
+        val info = assertNotNull(client.getAccessTokenInfo("Bearer kakao-token"))
 
         assertEquals(4242, info.id)
         assertEquals(1234, info.appId)
@@ -65,5 +67,16 @@ class KakaoApiClientTest {
 
         val error = assertFailsWith<HttpClientErrorException.BadRequest> { client.getAccessTokenInfo("Bearer token") }
         assertTrue(error.responseBodyAsString.contains("\"code\":-1"))
+    }
+
+    @Test
+    fun `응답에 회원번호가 빠지면 0 이 아니라 null 로 읽는다`() {
+        server
+            .expect(requestTo("https://kapi.kakao.com/v1/user/access_token_info"))
+            .andRespond(withSuccess("""{"expires_in":7199,"app_id":1234}""", MediaType.APPLICATION_JSON))
+
+        val info = assertNotNull(client.getAccessTokenInfo("Bearer kakao-token"))
+
+        assertNull(info.id)
     }
 }

@@ -5,6 +5,7 @@ import com.depromeet.team2.TestAuthConfiguration
 import com.depromeet.team2.TestcontainersConfiguration
 import com.depromeet.team2.auth.client.KakaoAccessTokenInfo
 import com.depromeet.team2.auth.client.KakaoApiClient
+import com.depromeet.team2.auth.config.AuthProperties
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -61,6 +62,9 @@ class KakaoLoginFlowTest {
 
     @Autowired
     private lateinit var encoder: JwtEncoder
+
+    @Autowired
+    private lateinit var authProperties: AuthProperties
 
     @Test
     fun `처음 로그인하면 계정을 만들고, 프로필을 만든 뒤 다시 로그인하면 같은 계정으로 hasProfile 이 true 다`() {
@@ -182,10 +186,19 @@ class KakaoLoginFlowTest {
             status { isUnauthorized() }
         }
 
-        // 위조 서명
+        // 위 두 경우가 발급자 · 서명 불일치로 거절된 게 아님을 확인: 같은 방식으로 만들어 저장한 유효한 토큰은 통과
+        val valid = refreshJwt(accountId, expiresAt = Instant.now().plus(Duration.ofDays(1)))
+        saveRefreshToken(accountId, valid, Instant.now().plus(Duration.ofDays(1)))
+        reissue(valid).andExpect { status { isOk() } }
+
+        // 위조 서명: DB 에 등록돼 있어도 서명이 틀리면 거절
         val (header, payload, signature) = refreshJwt(accountId, Instant.now().plusSeconds(600)).split('.')
         val forged = "$header.$payload." + (if (signature.startsWith('A')) "B" else "A") + signature.drop(1)
-        reissue(forged).andExpect { status { isUnauthorized() } }
+        saveRefreshToken(accountId, forged, Instant.now().plus(Duration.ofDays(1)))
+        reissue(forged).andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("AUTH_INVALID_REFRESH_TOKEN") }
+        }
     }
 
     @Test
@@ -253,12 +266,25 @@ class KakaoLoginFlowTest {
 
     @Test
     fun `로그인 · 재발급은 만료된 access token 이 헤더에 남아 있어도 동작한다`() {
-        mvc
-            .post(KAKAO_LOGIN) {
-                header(HttpHeaders.AUTHORIZATION, "Bearer expired.or.invalid")
-                contentType = MediaType.APPLICATION_JSON
-                content = """{"kakaoAccessToken":"${validToken(newKakaoId())}"}"""
-            }.andExpect { status { isOk() } }
+        val login =
+            mvc
+                .post(KAKAO_LOGIN) {
+                    header(HttpHeaders.AUTHORIZATION, "Bearer expired.or.invalid")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"kakaoAccessToken":"${validToken(newKakaoId())}"}"""
+                }.andExpect { status { isOk() } }
+                .result()
+        val refresh = login.path("refreshToken").asString()
+
+        val reissued =
+            mvc
+                .post(REISSUE) {
+                    header(HttpHeaders.AUTHORIZATION, "Bearer expired.or.invalid")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"refreshToken":"$refresh"}"""
+                }.andExpect { status { isOk() } }
+                .result()
+        assertNotEquals(refresh, reissued.path("refreshToken").asString())
     }
 
     private fun kakaoLogin(token: String): JsonNode =
@@ -296,7 +322,7 @@ class KakaoLoginFlowTest {
             JwtClaimsSet
                 .builder()
                 .subject(accountId.toString())
-                .issuer("team2-server-prod")
+                .issuer(authProperties.issuer)
                 .id(UUID.randomUUID().toString())
                 .claim("token_use", "refresh")
                 .expiresAt(expiresAt)
@@ -341,7 +367,7 @@ class KakaoLoginFlowTest {
         @Primary
         fun fakeKakaoApiClient(): KakaoApiClient =
             object : KakaoApiClient {
-                override fun getAccessTokenInfo(authorization: String): KakaoAccessTokenInfo {
+                override fun getAccessTokenInfo(authorization: String): KakaoAccessTokenInfo? {
                     val token = authorization.removePrefix("Bearer ")
                     return when {
                         token.startsWith(
@@ -359,6 +385,10 @@ class KakaoLoginFlowTest {
                         )
 
                         token == KAKAO_TIMEOUT_TOKEN -> throw ResourceAccessException("Read timed out")
+
+                        token == "empty-body" -> null
+
+                        token == "no-id" -> KakaoAccessTokenInfo(null, TEST_KAKAO_APP_ID)
 
                         token in KAKAO_400_CODES -> throw kakaoError(
                             HttpStatus.BAD_REQUEST,
