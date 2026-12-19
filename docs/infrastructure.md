@@ -19,6 +19,7 @@ infra/
 │   ├── database.tf             # RDS PostgreSQL·DB 서브넷 그룹·비밀번호 회전 설정
 │   ├── storage.tf              # JAR 배포용 S3와 암호화·버전 관리·접근 정책
 │   ├── avatar.tf               # 선택적 프로필 사진용 S3·CloudFront·서명 공개 키·캐시 정책
+│   ├── parameters.tf           # 애플리케이션 SecureString 이름과 전용 KMS 키
 │   ├── iam.tf                  # EC2 실행 역할·GitHub OIDC provider·배포 역할
 │   └── tests/dev.tftest.hcl     # 네트워크·DB·OIDC·HTTPS placeholder 검증
 └── templates/
@@ -37,7 +38,7 @@ infra/
 | `variables.tf`             | 입력값의 타입·기본값·검증 조건                                                                  |
 | `terraform.tfvars.example` | 계정·리소스 사양 등 실제 입력값 파일의 예제                                                     |
 | `backend.hcl.example`      | State 버킷·key·리전·암호화·S3 잠금 설정 예제                                                    |
-| `outputs.tf`               | bootstrap은 State 버킷·리전, dev는 EC2 ID·고정 IP·RDS endpoint·Secret ARN·GitHub Variables·사진 저장소 외부 설정 출력 |
+| `outputs.tf`               | bootstrap은 State 버킷·리전, dev는 EC2 ID·고정 IP·RDS endpoint·Secret ARN·Parameter Store 이름·KMS 키 별칭·GitHub Variables·사진 저장소 외부 설정 출력 |
 | `.terraform.lock.hcl`      | 선택된 provider 버전과 플랫폼별 패키지 체크섬 고정                                              |
 
 저장소 루트의 `.terraform-version`은 로컬 도구와 CI에서 사용할 Terraform 버전을 지정합니다.
@@ -50,10 +51,11 @@ infra/
 | 네트워크 | VPC `10.20.0.0/16`, EC2용 퍼블릭 서브넷 하나, 서로 다른 AZ의 DB용 프라이빗 서브넷 둘. 외부 인바운드는 80·443, DB 5432는 EC2 보안 그룹에서만 허용                          |
 | RDS      | PostgreSQL 18.x, Single-AZ, 암호화된 gp3, DB 이름 `team2`. 백업 1일(무료 플랜 상한, 입력값으로 변경 가능)·삭제 보호·최종 스냅샷 사용, 자동 마이너 업그레이드 비활성화. 버전·클래스·용량·백업 보관 기간은 입력값으로 지정 |
 | DB 인증  | RDS가 관리 계정 비밀번호를 생성해 Secrets Manager에 저장. 자동 회전 비활성화. 앱 시작마다 조회해 환경 변수로 전달하고 `team2` 사용자로 JVM 실행                           |
+| 앱 비밀값 | Parameter Store의 환경별 `SecureString` 사용. 전용 KMS 키로 암호화하고 EC2 실행 역할에 지정한 파라미터의 조회·복호화 권한 부여 |
 | HTTPS·앱 | `enable_https=true`일 때 Caddy가 인증서를 관리하고 `127.0.0.1:8080`으로 프록시. Spring은 `prod` 프로필을 사용하며 프론트 origin은 `SPRING_APPLICATION_JSON`으로 주입      |
 | S3       | State용 버킷과 배포 JAR용 버킷 분리. 모두 비공개·암호화·버전 관리·TLS 접근 정책 적용. State 버킷에는 `prevent_destroy` 적용. 프로필 사진 업로드 활성화 시 비공개·SSE-S3·TLS 전용 사진 버킷 별도 생성 |
 | CloudFront | 프로필 사진 업로드 활성화 시 OAC, 신뢰 키 그룹 및 최대 TTL 900초 캐시 정책 적용. 조회에는 서명 URL 사용, 업로드는 S3 Presigned PUT 사용 |
-| IAM·SSM  | GitHub는 OIDC 임시 권한으로 배포용 S3·SSM에 접근. EC2는 IAM 역할로 JAR·DB 비밀번호 조회 및 활성화된 사진 버킷의 업로드 접두사·SSM 서명 키 파라미터 접근. 개발자 접속은 Session Manager, 배포는 Run Command 사용. SSH 키·22번 포트 미사용  |
+| IAM·SSM  | GitHub는 OIDC 임시 권한으로 배포용 S3·SSM에 접근. EC2는 IAM 역할로 JAR·DB 비밀번호·앱 비밀값 조회 및 활성화된 사진 버킷의 업로드 접두사·SSM 서명 키 파라미터 접근. 개발자 접속은 Session Manager, 배포는 Run Command 사용. SSH 키·22번 포트 미사용  |
 
 State는 같은 버킷의 `bootstrap/terraform.tfstate`와 `dev/terraform.tfstate`로 분리하고 S3 `use_lockfile`로 잠급니다.
 EC2·GitHub 배포 역할에는 State 접근 권한을 부여하지 않습니다. NAT Gateway·ALB·전용 SSM endpoint·DNS 레코드는 Terraform 관리 대상에 포함하지 않습니다.
@@ -67,13 +69,34 @@ EC2·GitHub 배포 역할에는 State 접근 권한을 부여하지 않습니다
 | EC2·JVM·RDS 사양, JAR 보관 개수, 배포 버킷, 도메인·프론트 origin·HTTPS 여부 | dev의 `terraform.tfvars`                                                  |
 | 프로필 사진 업로드 활성화, 버킷 이름, CloudFront 공개 키, SSM SecureString 경로 | dev의 `terraform.tfvars` 및 [사진 저장소 설정](infrastructure-setup.md#프로필-사진-저장소-설정) |
 | GitHub 저장소·기존 OIDC provider ARN                         | dev의 `terraform.tfvars`. 기본 저장소는 `depromeet/19th-team2-server`     |
+| 앱 비밀값                                                    | AWS Parameter Store의 `/team2/dev/secrets/` 또는 해당 환경 경로의 `SecureString` |
 | 배포 대상·권한·활성화 여부                                   | dev의 `outputs.tf`에 정의된 `github_variables`와 GitHub Actions Variables |
 
 미정 값은 `.example` 파일의 `REPLACE_ME`·`example.com`으로 표시합니다. 기본값은 HTTPS, 프로필 사진 업로드와 개발 배포가 비활성화된 상태입니다.
 계정·버킷·DB 사양의 placeholder와 HTTPS 활성화 시의 예제 도메인은 검증 조건으로 차단합니다. RDS 18.x의 실제 지원 사양은 적용 리전에서 확인해야 합니다.
 
 실제 입력 파일(`terraform.tfvars`·`backend.hcl`·bootstrap의 `backend.tf`), state·plan·`.terraform/`는 Git에서 제외합니다.
-예제 파일과 두 구성의 `.terraform.lock.hcl`은 공유합니다. DB 비밀번호·AWS Access Key·SSH 키·CloudFront 서명 개인 키는 Terraform 입력값이나 GitHub Secrets로 관리하지 않습니다.
+예제 파일과 두 구성의 `.terraform.lock.hcl`은 공유합니다. DB 비밀번호·JWT 서명 키·CloudFront 서명 개인 키·AWS Access Key·SSH 키는 Terraform 입력값이나 GitHub Secrets에 넣지 않습니다.
+
+## 애플리케이션 비밀값 관리
+
+AWS 배포 환경에서 애플리케이션 비밀값은 기본적으로 Parameter Store의 `/team2/{env}/secrets/{이름}` 경로에 `Standard` 티어의 `SecureString`으로 저장합니다. `dev`와 `prod`는 다른 값을 사용합니다.
+현재 Terraform 구성은 `dev`의 파라미터 이름, 전용 KMS 키(`alias/team2-dev-parameter-store`), EC2 조회·복호화 권한을 관리합니다. 실제 파라미터와 값은 인프라 담당자가 Parameter Store에 직접 등록합니다.
+고객 관리형 KMS 키에는 월 1달러의 기본 요금이 발생하며 최초 두 번의 키 회전과 API 사용에 따른 비용이 추가될 수 있습니다. [KMS 요금](https://aws.amazon.com/kms/pricing/)
+
+| 파라미터 이름 | 값 | 등록 시점 |
+|---|---|---|
+| `/team2/dev/secrets/AUTH_JWT_SECRET_BASE64` | 32바이트 이상의 Base64 JWT 서명 키 | 배포 전 필수 |
+| `/team2/dev/secrets/AVATAR_SIGNING_KEY` | RSA-2048 PKCS#8 DER 개인 키의 Base64 값 | 아바타 업로드 활성화 전 |
+
+기존 사진 서명 키의 경로를 유지하려면 `avatar_signing_key_parameter`에 해당 경로를 지정합니다. IAM 권한, 시작 설정, 사진 저장소 출력에는 같은 경로를 사용합니다.
+
+JVM 시작 전 EC2 실행 역할로 `ssm:GetParameter`와 복호화 옵션을 사용해 JWT 키를 읽고 환경 변수로 전달합니다. 프로필 사진 업로드가 활성화된 경우 앱이 같은 역할로 CloudFront 개인 키를 읽습니다.
+파라미터가 없거나 `SecureString`이 아니면 필요한 비밀값을 사용하는 앱이 시작에 실패합니다. EC2의 SSM 관리형 정책에도 파라미터 조회 권한이 있어 별도 명시적 거부로 허용된 이름 외의 조회, 경로 전체 조회, 이력 조회를 제한합니다. KMS 복호화도 같은 파라미터 ARN에 한정하며 키 자동 회전을 활성화합니다.
+새 비밀값을 추가할 때는 `infra/dev/parameters.tf`에 이름을 등록하고 해당 값을 사용하는 시작 코드 또는 앱 설정을 연결합니다. 운영 환경을 구성할 때도 `prod` 경로·별도 키·운영 역할을 사용합니다.
+
+RDS 관리 계정 비밀번호는 RDS의 관리형 기능을 통해 Secrets Manager에 보관합니다. 로컬 실행과 테스트에서는 [환경 변수](development.md#환경-변수)를 계속 사용합니다.
+값을 등록하거나 변경하는 절차는 [최초 세팅 가이드](infrastructure-setup.md#애플리케이션-비밀값-등록)를 참고합니다.
 
 ## 배포·검증 관련 파일
 
@@ -83,7 +106,7 @@ EC2·GitHub 배포 역할에는 State 접근 권한을 부여하지 않습니다
 | `scripts/deploy/validate_config.py` | OIDC 인증 전 GitHub Variables의 누락·placeholder 검사                                                                                    |
 | `scripts/deploy/dispatch.py`        | JAR 체크섬·AWS 계정 검사, 최신 develop 확인, S3 업로드·SSM 요청·health 확인                                                              |
 | `scripts/deploy/server-deploy.sh`   | EC2의 JAR 다운로드·검증·교체·재시작·성공 이력 관리·명시적 복구. 파일 잠금으로 중복 실행 방지                                             |
-| `scripts/deploy/server-start.py`    | 앱 시작 시 Secrets Manager 조회, DB·CORS 설정 주입, 사용자 권한을 내린 뒤 JVM 실행                                                       |
+| `scripts/deploy/server-start.py`    | 앱 시작 시 Secrets Manager·Parameter Store 조회, DB·JWT·CORS 설정 주입, 사용자 권한을 내린 뒤 JVM 실행                                                       |
 | `infra/*/tests`                     | 실제 AWS 리소스 생성 없이 Terraform의 네트워크·DB·권한·보호 정책 검사                                                                    |
 | `tests/deploy`                      | 배포 설정·체크섬·실패·복구·중복 실행 검사                                                                                                |
 
@@ -91,11 +114,11 @@ EC2·GitHub 배포 역할에는 State 접근 권한을 부여하지 않습니다
 `develop`·`main` 대상 PR과 두 브랜치 push는 CI를 실행하고, `develop` push·수동 실행만 CI 통과 및 `DEV_DEPLOY_ENABLED=true` 조건으로 개발 배포를 실행합니다.
 Terraform의 실제 변경은 담당자가 로컬에서 검토·적용합니다.
 
-JAR을 배포하기 전에 EC2의 앱 서비스에 `APP_DEPLOYMENT_ENV`, 환경별 `AUTH_JWT_SECRET_BASE64`, `KAKAO_APP_ID`를 주입합니다.
-개발·데모에는 `dev`, 운영에는 `prod`를 사용합니다. 실행 스크립트가 이 변수들을 JVM에 전달합니다.
+JAR을 배포하기 전에 해당 환경의 JWT 키를 Parameter Store에 등록하고 EC2의 앱 서비스에 `KAKAO_APP_ID`를 설정합니다.
+개발·데모에는 `dev`, 운영에는 `prod`를 사용합니다. 실행 스크립트가 환경 이름과 JWT 키, 카카오 앱 ID를 JVM에 전달합니다.
 앱을 시작해 Flyway를 적용한 뒤 [임시 계정 등록](development.md#임시-계정-등록)의 SQL을 해당 환경의 DB에서 실행합니다.
 
-프로필 사진은 `enable_avatar_uploads=true`일 때 저장소·CDN·IAM 권한을 생성합니다. 기존 EC2에는 Terraform 출력의 `avatar_application_properties`를 Spring Boot 외부 설정 파일로 연결하고 앱 서비스만 재시작합니다. [사진 저장소 설정](infrastructure-setup.md#프로필-사진-저장소-설정)에서 사진 관련 리소스만 적용하는 절차를 제공합니다. 서명 개인 키는 SSM SecureString에 먼저 저장하고 Terraform에는 공개 키와 파라미터 경로만 전달합니다. 사진 버킷에는 버전 관리를 적용하지 않으므로 사진 교체로 인한 삭제와 기존 미참조 객체 정리 작업이 객체를 실제로 제거합니다.
+프로필 사진은 `enable_avatar_uploads=true`일 때 저장소·CDN·IAM 권한을 생성합니다. 기존 EC2에는 Terraform 출력의 `avatar_application_properties`를 Spring Boot 외부 설정 파일로 연결하고 앱 서비스만 재시작합니다. [사진 저장소 설정](infrastructure-setup.md#프로필-사진-저장소-설정)에서 사진 관련 리소스만 적용하는 절차를 제공합니다. 서명 개인 키는 앱 시작 전에 전용 KMS 키로 암호화한 SSM SecureString에 등록하고 Terraform에는 공개 키와 파라미터 경로만 전달합니다. 사진 버킷에는 버전 관리를 적용하지 않으므로 사진 교체로 인한 삭제와 기존 미참조 객체 정리 작업이 객체를 실제로 제거합니다.
 
 EC2의 JAR 릴리스는 `release_retention_count`로 보관 개수를 정하며 기본값은 5개입니다.
 `infra/dev/terraform.tfvars`에서 3 이상의 정수로 바꿀 수 있습니다.
@@ -135,5 +158,5 @@ EC2 교체 등으로 출력값이 달라지면 GitHub Variables의 해당 값을
 
 - `compute.tf`가 템플릿과 EC2 실행 스크립트를 user data에 포함합니다. 이 내용이나 JVM·도메인 설정 변경 시 EC2가 교체되며, GitHub의 EC2 ID도 갱신 대상입니다.
   고정 IP·RDS·S3는 별도 리소스로 유지되지만 EC2 디스크의 JAR 이력·인증서는 이전되지 않습니다.
-- DB 비밀번호는 앱 시작 때 읽으므로 비밀번호 변경은 앱 재시작과 연결됩니다. JAR 복구는 DB 스키마를 되돌리지 않습니다.
+- DB 비밀번호·JWT 서명 키·CloudFront 개인 키는 앱 시작 때 읽으므로 값 변경 후 재시작해야 반영됩니다. JAR 복구는 DB 스키마를 되돌리지 않습니다.
 - Provider 버전 변경은 두 구성의 버전 제약·lock 파일과 macOS ARM64/Linux AMD64 체크섬을 함께 갱신합니다. Actions는 메이저 버전 태그를 사용하고, 태그 변경은 PR로 관리합니다.

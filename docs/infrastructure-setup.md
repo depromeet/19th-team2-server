@@ -10,7 +10,7 @@ AWS 개발·데모 환경을 처음 만드는 담당자를 위한 절차입니�
 - AWS CLI v2. 플랜 상태 확인 명령은 2.27.50 이상이 필요합니다. `aws --version`으로 확인하고 낮으면 [AWS CLI 설치·업데이트 안내](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)에 따라 업데이트합니다.
 - 인프라 관리 권한이 있는 IAM 사용자와 CLI용 액세스 키
 
-인프라 관리 권한에는 VPC·EC2·RDS·S3·IAM·SSM·Secrets Manager 구성 권한과 State S3 key·`.tflock` 접근 권한이 필요합니다. 프로필 사진 업로드를 활성화하는 경우 CloudFront 구성 권한도 필요합니다.
+인프라 관리 권한에는 VPC·EC2·RDS·S3·IAM·SSM·KMS·Secrets Manager 구성 권한과 State S3 key·`.tflock` 접근 권한이 필요합니다. 프로필 사진 업로드를 활성화하는 경우 CloudFront 구성 권한도 필요합니다.
 앱 배포용 GitHub 역할은 이후 Terraform이 별도로 생성합니다.
 
 > [!WARNING]
@@ -158,38 +158,25 @@ provider가 없으면 Terraform이 생성합니다.
 
 프로필 사진 PUT 업로드와 CloudFront 서명 조회를 사용하려는 환경에서 준비합니다. AWS CLI 인증 계정이 `infra/dev/terraform.tfvars`의 `aws_account_id`와 일치하는지 먼저 확인합니다. 서명은 RSA-2048 키 쌍을 사용하며, 백엔드는 PKCS#8 DER를 표준 Base64로 인코딩한 개인 키를 SSM SecureString에서 조회합니다.
 
-최초 한 번만 키 쌍을 생성하고 개인 키를 SSM에 등록합니다. 개인 키 파일은 임시 디렉터리에서 다루고 공개 키 PEM은 이후 Terraform 실행에서 재사용합니다.
+최초 한 번만 키 쌍을 생성합니다. 개인 키 파일은 임시 디렉터리에서 다루고 공개 키 PEM은 이후 Terraform 실행에서 재사용합니다. 개인 키는 전용 KMS 키가 생성된 뒤 [애플리케이션 비밀값 등록](#애플리케이션-비밀값-등록) 단계에서 SSM에 등록합니다.
 
 ```bash
 umask 077
 AVATAR_KEY_DIR="$(mktemp -d)"
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$AVATAR_KEY_DIR/private.pem"
 openssl pkey -in "$AVATAR_KEY_DIR/private.pem" -pubout -out "$AVATAR_KEY_DIR/public.pem"
-openssl pkcs8 -topk8 -nocrypt -in "$AVATAR_KEY_DIR/private.pem" -outform DER \
-  | openssl base64 -A > "$AVATAR_KEY_DIR/private.b64"
-
-aws ssm put-parameter \
-  --region ap-northeast-2 \
-  --name /team2/dev/avatar/signing-key \
-  --type SecureString \
-  --value "file://$AVATAR_KEY_DIR/private.b64"
-```
-
-SSM 등록 성공을 확인한 후 공개 키를 보관하고 임시 키 파일을 정리합니다. 이미 사용 중인 키 쌍이 있는 경우 해당 공개 키와 SSM 경로를 재사용합니다.
-
-```bash
 cp "$AVATAR_KEY_DIR/public.pem" infra/dev/avatar-public.pem
-rm "$AVATAR_KEY_DIR/private.pem" "$AVATAR_KEY_DIR/private.b64" "$AVATAR_KEY_DIR/public.pem"
-rmdir "$AVATAR_KEY_DIR"
 export TF_VAR_avatar_cloudfront_public_key_pem="$(cat infra/dev/avatar-public.pem)"
 ```
+
+이미 사용 중인 키 쌍이 있는 경우 해당 공개 키와 개인 키를 재사용합니다. 기존 SSM 경로를 유지할 수도 있습니다. 개인 키는 전용 KMS 키로 등록될 때까지 보관합니다.
 
 `infra/dev/terraform.tfvars`에 다음 설정을 추가하고 버킷 이름을 실제 계정에서 사용할 고유 이름으로 교체합니다.
 
 ```hcl
 enable_avatar_uploads        = true
 avatar_bucket_name           = "team2-dev-avatars-REPLACE_ME_ACCOUNT_ID"
-avatar_signing_key_parameter = "/team2/dev/avatar/signing-key"
+avatar_signing_key_parameter = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
 ```
 
 `terraform plan`을 실행하는 셸에서 공개 키 환경 변수를 제공합니다. 공개 키 PEM은 `terraform.tfvars`의 `avatar_cloudfront_public_key_pem`에 저장해도 됩니다. 브라우저 S3 직접 업로드의 CORS 설정에는 기존 `frontend_origin`을 사용합니다.
@@ -200,7 +187,7 @@ AWS 무료 플랜 계정에서 지원하는 일반 CloudFront 배포 기능을 �
 
 #### 기존 EC2에 사진 저장소 추가
 
-이미 운영 중인 개발 환경에 사진 저장소를 추가할 때는 아래 plan으로 사진 관련 리소스와 필요한 의존 리소스만 선택합니다. EC2 ID와 기존 서비스 설정을 유지할 수 있습니다. [Terraform 리소스 대상 지정](https://developer.hashicorp.com/terraform/cli/commands/plan#resource-targeting)
+Parameter Store 구성이 적용된 개발 환경에 사진 저장소를 추가할 때는 아래 plan으로 사진 관련 리소스와 필요한 의존 리소스만 선택합니다. 기존 `avatar_signing_key_parameter` 설정을 유지하면 EC2 ID와 기존 서비스 설정도 유지할 수 있습니다. Parameter Store로 전환하거나 파라미터 경로를 변경하는 경우 전체 plan·apply가 필요합니다. [Terraform 리소스 대상 지정](https://developer.hashicorp.com/terraform/cli/commands/plan#resource-targeting)
 
 ```bash
 terraform -chdir=infra/dev plan -out=tfplan \
@@ -223,6 +210,8 @@ terraform -chdir=infra/dev output -raw avatar_application_properties
 최초 환경 구축 시에는 4단계의 전체 plan·apply를 사용합니다. 사진 관련 리소스 추가를 완료한 이후에는 다음 변경 시 전체 plan으로 인프라 상태를 확인합니다.
 
 #### 기존 EC2에서 앱 설정 연결
+
+앱 설정을 연결하기 전에 [애플리케이션 비밀값 등록](#애플리케이션-비밀값-등록)에 따라 사진 서명 키를 등록합니다.
 
 Spring Boot는 기존 서비스의 작업 디렉터리(`/var/lib/team2`) 아래 `config/*/`에 위치한 프로필별 외부 설정을 읽습니다. Terraform의 `avatar_application_properties` 출력 전체를 SSM Session Manager로 접속한 기존 EC2의 `/var/lib/team2/config/avatar/application-prod.properties`에 저장합니다. [Spring Boot 외부 설정](https://docs.spring.io/spring-boot/reference/features/external-config.html)
 
@@ -297,6 +286,108 @@ DB 비밀번호는 RDS가 생성해 Secrets Manager에 저장하며, 앱 시작 
 
 ## 5. GitHub Variables·첫 배포
 
+### 애플리케이션 비밀값 등록
+
+인프라를 적용한 뒤 첫 JAR 배포 전에 다음 출력값을 확인합니다. 출력에는 파라미터 이름과 KMS 키 별칭만 포함됩니다.
+
+```bash
+terraform -chdir=infra/dev output -json secret_parameter_names
+terraform -chdir=infra/dev output -raw secret_parameter_kms_key_alias
+```
+
+아래 파라미터를 생성합니다.
+
+| 이름 | 값 | 필수 여부 |
+|---|---|---|
+| `/team2/dev/secrets/AUTH_JWT_SECRET_BASE64` | 32바이트 이상을 Base64로 표현한 JWT 서명 키 | 필수 |
+| `/team2/dev/secrets/AVATAR_SIGNING_KEY` | CloudFront 공개 키에 대응하는 RSA-2048 PKCS#8 DER의 Base64 개인 키 | 아바타 업로드 활성화 시 필수 |
+
+`avatar_signing_key_parameter`를 지정한 경우 `secret_parameter_names` 출력에 표시된 실제 경로를 아래 콘솔과 CLI 예제에 사용합니다.
+
+등록하는 IAM 주체에는 해당 파라미터의 `ssm:PutParameter`와 키의 `kms:Encrypt` 권한이 필요합니다. 기존 환경에서는 EC2 교체 전에 기존 JWT와 CloudFront 키의 원본을 확보해 같은 값으로 등록합니다. JWT 키가 바뀌면 기존 액세스 토큰은 무효화됩니다.
+
+#### AWS 콘솔에서 등록
+
+서울 리전(`ap-northeast-2`)의 [Systems Manager 콘솔](https://console.aws.amazon.com/systems-manager/)에서 **Parameter Store → Create parameter**를 선택합니다.
+
+| 입력 항목 | 설정 |
+|---|---|
+| Name | `/team2/dev/secrets/AUTH_JWT_SECRET_BASE64` 또는 `/team2/dev/secrets/AVATAR_SIGNING_KEY` |
+| Tier | `Standard` |
+| Type | `SecureString` |
+| Data type | `text` |
+| KMS key ID | 내 계정의 `alias/team2-dev-parameter-store` 선택 |
+| Value | 해당 키의 Base64 문자열을 그대로 입력 |
+
+**Create parameter**를 누르면 등록됩니다. 프로필 사진 업로드를 사용하는 경우 두 번째 파라미터도 같은 방식으로 등록합니다. [AWS 콘솔 등록 안내](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-create-console.html)
+
+#### AWS CLI에서 등록
+
+새 개발 환경의 JWT 키는 생성과 동시에 Parameter Store에 전달할 수 있습니다. 다음 명령은 값을 파일이나 터미널에 출력하지 않습니다.
+
+```bash
+openssl rand -base64 32 | tr -d '\n' | aws --profile team2-dev --region ap-northeast-2 \
+  ssm put-parameter \
+  --name /team2/dev/secrets/AUTH_JWT_SECRET_BASE64 \
+  --type SecureString --tier Standard \
+  --key-id alias/team2-dev-parameter-store --value file:///dev/stdin
+```
+
+기존 JWT 키를 옮길 때는 아래 명령으로 기존 Base64 값을 입력합니다. 입력할 때 화면에 표시되지 않습니다.
+
+```bash
+python3 -c 'import getpass, sys; sys.stdout.write(getpass.getpass("Existing JWT key: "))' | \
+  aws --profile team2-dev --region ap-northeast-2 ssm put-parameter \
+  --name /team2/dev/secrets/AUTH_JWT_SECRET_BASE64 \
+  --type SecureString --tier Standard \
+  --key-id alias/team2-dev-parameter-store --value file:///dev/stdin
+```
+
+CloudFront 개인 키는 대응하는 공개 키가 등록된 상태에서 다음과 같이 PKCS#8 DER를 Base64로 인코딩해 저장합니다. 앞에서 키 쌍을 생성했다면 `/path/to/private-key.pem` 대신 `$AVATAR_KEY_DIR/private.pem`을 사용합니다.
+
+```bash
+openssl pkcs8 -topk8 -nocrypt -in /path/to/private-key.pem -outform DER | openssl base64 -A | \
+  aws --profile team2-dev --region ap-northeast-2 ssm put-parameter \
+  --name /team2/dev/secrets/AVATAR_SIGNING_KEY \
+  --type SecureString --tier Standard \
+  --key-id alias/team2-dev-parameter-store --value file:///dev/stdin
+```
+
+이미 존재하는 파라미터의 값을 의도적으로 변경할 때만 `--overwrite`를 추가합니다. [AWS CLI 등록 안내](https://docs.aws.amazon.com/systems-manager/latest/userguide/param-create-cli.html)
+
+사진 서명 키 등록에 성공한 뒤 앞에서 생성한 임시 개인 키 파일을 정리합니다.
+
+```bash
+rm "$AVATAR_KEY_DIR/private.pem" "$AVATAR_KEY_DIR/public.pem"
+rmdir "$AVATAR_KEY_DIR"
+```
+
+#### 등록 확인 및 적용
+
+값을 출력하지 않고 등록된 이름, 타입, 암호화 키, 버전을 확인합니다.
+
+```bash
+aws --profile team2-dev --region ap-northeast-2 ssm describe-parameters \
+  --parameter-filters 'Key=Name,Option=BeginsWith,Values=/team2/dev/secrets/' \
+  --query 'Parameters[].{Name:Name,Type:Type,Key:KeyId,Version:Version}' --output table
+```
+
+등록 후 앱이 시작될 때 자동으로 읽습니다. 기존 서비스에 설정한 `AUTH_JWT_SECRET_BASE64` 값이 남아 있다면 파라미터를 등록하고 배포 성공을 확인한 뒤 해당 systemd 설정을 제거합니다.
+값을 갱신할 때도 같은 파라미터의 버전을 업데이트하고 Session Manager에서 `sudo systemctl restart team2-server`를 실행한 뒤 `curl --fail http://127.0.0.1:8080/actuator/health`로 확인합니다. CloudFront 개인 키 교체 시 대응하는 공개 키를 먼저 신뢰 키 그룹에 추가하고 서비스에 설정합니다.
+
+### 앱 설정
+
+첫 배포 전에 Session Manager에서 `sudo systemctl edit team2-server`를 실행하고 실제 카카오 앱 ID를 설정합니다.
+
+```ini
+[Service]
+Environment=KAKAO_APP_ID=123456
+```
+
+프로필 사진 업로드를 활성화한 경우 [앱 설정 연결](#기존-ec2에서-앱-설정-연결)의 외부 설정 파일도 준비합니다. EC2를 교체하면 새 인스턴스에 두 설정을 다시 적용합니다.
+
+### GitHub Variables 등록·첫 배포
+
 저장소의 **Settings → Secrets and variables → Actions → Variables**에 `github_variables` 출력의 키와 값을 등록합니다.
 
 | Variable | 초기 설정 |
@@ -342,3 +433,5 @@ terraform -chdir=infra/dev init -backend-config=backend.hcl -lockfile=readonly
 ```
 
 이후의 변경 작업은 [로컬 변경 반영 순서](infrastructure.md#로컬에서-인프라-변경-반영)를 따릅니다.
+
+기존 환경을 Parameter Store 기반으로 전환하는 경우 EC2 시작 설정이 변경되어 EC2가 교체됩니다. 기존 서명 키를 확보하고 Terraform plan을 검토한 후 적용합니다. 새 EC2에 JAR을 배포하기 전에 [애플리케이션 비밀값 등록](#애플리케이션-비밀값-등록)과 [앱 설정](#앱-설정)을 완료하고 변경된 EC2 ID를 GitHub Variables에 갱신합니다.

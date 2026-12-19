@@ -33,6 +33,15 @@ output "avatar_application_properties" {
   ))
 }
 
+output "secret_parameter_names" {
+  description = "Parameter Store에 등록할 애플리케이션 SecureString 이름"
+  value       = local.secret_parameters
+}
+
+output "secret_parameter_kms_key_alias" {
+  value = aws_kms_alias.parameter_store.name
+}
+
 output "github_variables" {
   description = "GitHub Settings > Secrets and variables > Actions > Variables에 등록. 배포 활성화는 설정 확인 후 수동으로 변경하세요."
   value = {

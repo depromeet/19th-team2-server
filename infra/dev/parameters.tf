@@ -1,0 +1,25 @@
+locals {
+  deployment_env = "dev"
+  secret_parameters = {
+    AUTH_JWT_SECRET_BASE64 = "/team2/${local.deployment_env}/secrets/AUTH_JWT_SECRET_BASE64"
+    AVATAR_SIGNING_KEY     = var.avatar_signing_key_parameter
+  }
+  secret_parameter_arns = [
+    for name in values(local.secret_parameters) : "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:parameter${name}"
+  ]
+}
+
+# Values are registered separately in Parameter Store, so Terraform state never contains them.
+resource "aws_kms_key" "parameter_store" {
+  description         = "Team2 dev application secrets in Parameter Store"
+  enable_key_rotation = true
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_kms_alias" "parameter_store" {
+  name          = "alias/team2-dev-parameter-store"
+  target_key_id = aws_kms_key.parameter_store.key_id
+}

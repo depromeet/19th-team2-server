@@ -8,6 +8,8 @@ locals {
     artifact_bucket         = aws_s3_bucket.artifacts.id
     db_secret_arn           = aws_db_instance.database.master_user_secret[0].secret_arn
     db_url                  = "jdbc:postgresql://${aws_db_instance.database.address}:5432/team2?sslmode=verify-full&sslrootcert=/etc/pki/team2-rds-ca.pem"
+    deployment_env          = local.deployment_env
+    secret_parameters       = local.secret_parameters
     frontend_origin         = var.frontend_origin
     jvm_max_heap            = var.jvm_max_heap
     release_retention_count = var.release_retention_count

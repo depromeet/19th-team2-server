@@ -1,9 +1,13 @@
 import hashlib
 import importlib.util
+from io import StringIO
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +15,9 @@ SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "deploy"
 sys.path.insert(0, str(SCRIPTS))
 dispatch = importlib.import_module("dispatch")
 validate = dispatch.validate
+launcher_spec = importlib.util.spec_from_file_location("server_start", SCRIPTS / "server-start.py")
+launcher = importlib.util.module_from_spec(launcher_spec)
+launcher_spec.loader.exec_module(launcher)
 
 
 def configuration():
@@ -114,27 +121,47 @@ class DispatchTest(unittest.TestCase):
             self.assertEqual(aws_call.call_count, 1)
             self.assertEqual(aws_call.call_args.args, ("sts", "get-caller-identity"))
 
-    def test_startup_drops_privileges_and_never_writes_secret_file(self):
-        spec = importlib.util.spec_from_file_location("server_start", SCRIPTS / "server-start.py")
-        launcher = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(launcher)
-        from io import StringIO
-        from types import SimpleNamespace
 
-        config = '{"region":"ap-northeast-2","db_secret_arn":"secret","db_url":"jdbc:test","frontend_origin":"https://front.test","jvm_max_heap":"384m"}'
-        secret = SimpleNamespace(stdout='{"username":"user","password":"never-log-me"}')
-        auth_environment = {
-            "APP_DEPLOYMENT_ENV": "dev",
-            "AUTH_JWT_SECRET_BASE64": "test-key",
+class ServerStartTest(unittest.TestCase):
+    def setUp(self):
+        self.jwt_parameter = "/team2/dev/secrets/AUTH_JWT_SECRET_BASE64"
+        self.avatar_parameter = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
+        self.config = StringIO(json.dumps(
+            {
+                "region": "ap-northeast-2",
+                "db_secret_arn": "secret",
+                "db_url": "jdbc:test",
+                "frontend_origin": "https://front.test",
+                "jvm_max_heap": "384m",
+                "deployment_env": "dev",
+                "secret_parameters": {
+                    "AUTH_JWT_SECRET_BASE64": self.jwt_parameter,
+                    "AVATAR_SIGNING_KEY": self.avatar_parameter,
+                },
+            }
+        ))
+        self.db_secret = SimpleNamespace(stdout='{"username":"user","password":"never-log-me"}')
+        self.jwt_secret = SimpleNamespace(stdout='{"Type":"SecureString","Value":"test-key"}')
+        self.user = SimpleNamespace(pw_gid=1000, pw_uid=1000)
+
+    def test_startup_drops_privileges_and_never_writes_secret_file(self):
+        environment = {
+            "APP_DEPLOYMENT_ENV": "prod",
+            "AUTH_JWT_SECRET_BASE64": "stale-key",
             "AUTH_JWT_ISSUER": "test-issuer",
             "KAKAO_APP_ID": "1234",
+            "AVATAR_UPLOADS_ENABLED": "true",
+            "AVATAR_UPLOADS_BUCKET": "test-bucket",
+            "AVATAR_IMAGE_BASE_URL": "https://images.test",
+            "AVATAR_CLOUDFRONT_PUBLIC_KEY_ID": "test-key-id",
+            "AVATAR_SIGNING_KEY_PARAMETER": "/wrong/key",
         }
         order = []
         with (
-            patch("builtins.open", return_value=StringIO(config)) as opened,
-            patch.dict(launcher.os.environ, auth_environment, clear=True),
-            patch.object(launcher.subprocess, "run", return_value=secret),
-            patch.object(launcher.pwd, "getpwnam", return_value=SimpleNamespace(pw_gid=1000, pw_uid=1000)),
+            patch("builtins.open", return_value=self.config) as opened,
+            patch.dict(launcher.os.environ, environment, clear=True),
+            patch.object(launcher.subprocess, "run", side_effect=[self.db_secret, self.jwt_secret]) as aws,
+            patch.object(launcher.pwd, "getpwnam", return_value=self.user),
             patch.object(launcher.os, "setgroups", side_effect=lambda _: order.append("groups")),
             patch.object(launcher.os, "setgid", side_effect=lambda _: order.append("gid")),
             patch.object(launcher.os, "setuid", side_effect=lambda _: order.append("uid")),
@@ -143,9 +170,54 @@ class DispatchTest(unittest.TestCase):
             launcher.main()
             self.assertEqual(order, ["groups", "gid", "uid", "exec"])
             self.assertEqual(opened.call_count, 1)
-            self.assertEqual(execute.call_args.args[2]["DB_PASSWORD"], "never-log-me")
-            for name, value in auth_environment.items():
-                self.assertEqual(execute.call_args.args[2][name], value)
+            self.assertEqual(aws.call_count, 2)
+            self.assertEqual(aws.call_args_list[0].args[0][:3], ["aws", "secretsmanager", "get-secret-value"])
+            self.assertEqual(
+                aws.call_args_list[1].args[0],
+                [
+                    "aws", "ssm", "get-parameter", "--name", self.jwt_parameter, "--with-decryption",
+                    "--region", "ap-northeast-2", "--query", "Parameter", "--output", "json", "--no-cli-pager",
+                ],
+            )
+            jvm_environment = execute.call_args.args[2]
+            self.assertEqual(jvm_environment["DB_PASSWORD"], "never-log-me")
+            self.assertEqual(jvm_environment["APP_DEPLOYMENT_ENV"], "dev")
+            self.assertEqual(jvm_environment["AUTH_JWT_SECRET_BASE64"], "test-key")
+            self.assertEqual(jvm_environment["AVATAR_SIGNING_KEY_PARAMETER"], self.avatar_parameter)
+            self.assertEqual(jvm_environment["AVATAR_AWS_REGION"], "ap-northeast-2")
+            for name in (
+                "AUTH_JWT_ISSUER",
+                "KAKAO_APP_ID",
+                "AVATAR_UPLOADS_ENABLED",
+                "AVATAR_UPLOADS_BUCKET",
+                "AVATAR_IMAGE_BASE_URL",
+                "AVATAR_CLOUDFRONT_PUBLIC_KEY_ID",
+            ):
+                self.assertEqual(jvm_environment[name], environment[name])
+
+    def test_startup_fails_if_parameter_store_lookup_fails(self):
+        with (
+            patch("builtins.open", return_value=self.config),
+            patch.dict(launcher.os.environ, {"AUTH_JWT_SECRET_BASE64": "stale-key"}, clear=True),
+            patch.object(
+                launcher.subprocess,
+                "run",
+                side_effect=[self.db_secret, subprocess.CalledProcessError(1, "aws")],
+            ),
+            patch.object(launcher.os, "execve") as execute,
+        ):
+            with self.assertRaises(subprocess.CalledProcessError):
+                launcher.main()
+            execute.assert_not_called()
+
+    def test_parameter_store_rejects_plaintext_or_empty_values(self):
+        for parameter in ({"Type": "String", "Value": "key"}, {"Type": "SecureString", "Value": " "}):
+            with (
+                self.subTest(parameter_type=parameter["Type"]),
+                patch.object(launcher.subprocess, "run", return_value=SimpleNamespace(stdout=json.dumps(parameter))),
+                self.assertRaises(ValueError),
+            ):
+                launcher.read_secure_parameter("ap-northeast-2", self.jwt_parameter)
 
 
 if __name__ == "__main__":

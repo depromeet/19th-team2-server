@@ -102,7 +102,7 @@ SQL
 
 ## 환경 변수
 
-비밀값은 코드 · yaml 에 넣지 않고 환경 변수로 받습니다. 로컬 `.env` 는 커밋하지 않습니다(`.gitignore`).
+비밀값은 코드 · yaml에 넣지 않습니다. 로컬 실행과 테스트에서는 환경 변수를 사용하고, AWS 배포 시에는 시작 스크립트가 DB 비밀번호를 Secrets Manager에서, JWT 서명 키를 Parameter Store에서 읽어 환경 변수로 전달합니다. 로컬 `.env`는 커밋하지 않습니다(`.gitignore`). [AWS 비밀값 관리](infrastructure.md#애플리케이션-비밀값-관리)를 참고합니다.
 
 | 변수 | 용도 | 상태 |
 |---|---|---|
@@ -136,7 +136,7 @@ SQL
 | `AVATAR_CLOUDFRONT_PUBLIC_KEY_ID` | 업로드 경로에 연결한 신뢰 키 그룹의 공개 키 ID |
 | `AVATAR_SIGNING_KEY_PARAMETER` | RSA-2048 개인 키의 PKCS#8 DER를 Base64로 인코딩해 저장한 Parameter Store `SecureString` 이름 |
 
-개발 환경은 [Terraform 사진 저장소 설정](infrastructure-setup.md#프로필-사진-저장소-설정)의 `avatar_application_properties` 출력을 기존 EC2의 Spring Boot 외부 설정으로 전달합니다. 서버는 실행 역할로 지정한 SSM 파라미터를 시작할 때 읽습니다. 실행 역할에는 해당 파라미터의 `ssm:GetParameter`, `avatars/uploads/*`에 대한 `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `avatars/uploads/` 및 그 하위 접두사의 `s3:ListBucket` 권한이 필요합니다. S3 PUT 서명은 같은 실행 역할의 자격 증명으로 발급합니다. SSE-KMS를 사용한다면 업로드와 HEAD 체크섬 조회에 필요한 KMS 권한도 부여합니다. CloudFront는 OAC로 비공개 버킷을 읽고, `/avatars/uploads/*` 경로에 신뢰 키 그룹을 연결해 서명 조회를 요구합니다. [S3 Presigned URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) · [CloudFront 서명 URL](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-signed-urls.html)
+EC2 배포에서 시작 스크립트는 `AVATAR_AWS_REGION`과 `AVATAR_SIGNING_KEY_PARAMETER`를 자동으로 설정합니다. 개발 환경의 개인 키 경로는 기본적으로 `/team2/dev/secrets/AVATAR_SIGNING_KEY`입니다. 개발 환경은 [Terraform 사진 저장소 설정](infrastructure-setup.md#프로필-사진-저장소-설정)의 `avatar_application_properties` 출력을 기존 EC2의 Spring Boot 외부 설정으로 전달합니다. 서버는 실행 역할로 지정한 SSM 파라미터를 시작할 때 읽습니다. 실행 역할에는 해당 파라미터의 `ssm:GetParameter`와 `kms:Decrypt`, `avatars/uploads/*`에 대한 `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `avatars/uploads/` 및 그 하위 접두사의 `s3:ListBucket` 권한이 필요합니다. S3 PUT 서명은 같은 실행 역할의 자격 증명으로 발급합니다. SSE-KMS를 사용한다면 업로드와 HEAD 체크섬 조회에 필요한 KMS 권한도 부여합니다. CloudFront는 OAC로 비공개 버킷을 읽고, `/avatars/uploads/*` 경로에 신뢰 키 그룹을 연결해 서명 조회를 요구합니다. [S3 Presigned URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) · [CloudFront 서명 URL](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-signed-urls.html)
 
 브라우저에서도 S3 직접 업로드를 지원하는 환경이라면 비공개 버킷의 CORS에 해당 웹 origin, `PUT` 메서드와 `content-type`, `content-length`, `cache-control`, `if-none-match`, `x-amz-checksum-sha256` 헤더를 허용합니다. 네이티브 앱에는 브라우저 CORS 설정이 적용되지 않습니다.
 
