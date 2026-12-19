@@ -55,7 +55,7 @@ infra/
 | HTTPS·앱 | `enable_https=true`일 때 Caddy가 인증서를 관리하고 `127.0.0.1:8080`으로 프록시. Spring은 `prod` 프로필을 사용하며 프론트 origin은 `SPRING_APPLICATION_JSON`으로 주입      |
 | S3       | State용 버킷과 배포 JAR용 버킷 분리. 모두 비공개·암호화·버전 관리·TLS 접근 정책 적용. State 버킷에는 `prevent_destroy` 적용. 프로필 사진 업로드 활성화 시 비공개·SSE-S3·TLS 전용 사진 버킷 별도 생성 |
 | CloudFront | 프로필 사진 업로드 활성화 시 OAC, 신뢰 키 그룹 및 최대 TTL 900초 캐시 정책 적용. 조회에는 서명 URL 사용, 업로드는 S3 Presigned PUT 사용 |
-| IAM·SSM  | GitHub는 OIDC 임시 권한으로 배포용 S3·SSM에 접근. EC2는 IAM 역할로 JAR·DB 비밀번호·앱 비밀값 조회 및 활성화된 사진 버킷의 업로드 접두사·SSM 서명 키 파라미터 접근. 개발자 접속은 Session Manager, 배포는 Run Command 사용. SSH 키·22번 포트 미사용  |
+| IAM·SSM  | GitHub는 OIDC 임시 권한으로 배포용 S3·SSM에 접근. 저장소 OIDC 설정이 불변 subject 라 배포 역할은 `repo:depromeet@{조직 ID}/19th-team2-server@{저장소 ID}:ref:refs/heads/develop`(`github_oidc_subject_prefix`)을 허용합니다. EC2는 IAM 역할로 JAR·DB 비밀번호·앱 비밀값 조회 및 활성화된 사진 버킷의 업로드 접두사·SSM 서명 키 파라미터 접근. 개발자 접속은 Session Manager, 배포는 Run Command 사용. SSH 키·22번 포트 미사용  |
 
 State는 같은 버킷의 `bootstrap/terraform.tfstate`와 `dev/terraform.tfstate`로 분리하고 S3 `use_lockfile`로 잠급니다.
 EC2·GitHub 배포 역할에는 State 접근 권한을 부여하지 않습니다. NAT Gateway·ALB·전용 SSM endpoint·DNS 레코드는 Terraform 관리 대상에 포함하지 않습니다.

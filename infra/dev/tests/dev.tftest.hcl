@@ -52,7 +52,10 @@ run "private_database_and_no_ssh" {
     error_message = "Only HTTP and HTTPS can be publicly exposed."
   }
   assert {
-    condition     = jsondecode(aws_iam_role.deploy.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:depromeet/19th-team2-server:ref:refs/heads/develop"
+    condition = toset(jsondecode(aws_iam_role.deploy.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == toset([
+      "repo:depromeet@18240792/19th-team2-server@1453943813:ref:refs/heads/develop",
+      "repo:depromeet/19th-team2-server:ref:refs/heads/develop",
+    ])
     error_message = "PRs and non-develop branches must not obtain the deployment role."
   }
   assert {
