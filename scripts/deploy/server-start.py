@@ -7,6 +7,35 @@ import pwd
 import subprocess
 
 
+def read_secure_parameter(region, name):
+    result = subprocess.run(
+        [
+            "aws",
+            "ssm",
+            "get-parameter",
+            "--name",
+            name,
+            "--with-decryption",
+            "--region",
+            region,
+            "--query",
+            "Parameter",
+            "--output",
+            "json",
+            "--no-cli-pager",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    parameter = json.loads(result.stdout)
+    value = parameter["Value"]
+    if parameter["Type"] != "SecureString" or not isinstance(value, str) or not value.strip():
+        raise ValueError("Application secret must be a non-empty SecureString")
+    return value
+
+
 def main():
     with open("/etc/team2/deploy.json", encoding="utf-8") as source:
         config = json.load(source)
@@ -23,6 +52,7 @@ def main():
             "SecretString",
             "--output",
             "text",
+            "--no-cli-pager",
         ],
         check=True,
         capture_output=True,
@@ -30,7 +60,16 @@ def main():
         timeout=60,
     )
     secret = json.loads(result.stdout)
-    auth_variables = ("APP_DEPLOYMENT_ENV", "AUTH_JWT_SECRET_BASE64", "AUTH_JWT_ISSUER", "KAKAO_APP_ID")
+    parameters = config["secret_parameters"]
+    jwt_secret = read_secure_parameter(config["region"], parameters["AUTH_JWT_SECRET_BASE64"])
+    optional_variables = (
+        "AUTH_JWT_ISSUER",
+        "KAKAO_APP_ID",
+        "AVATAR_UPLOADS_ENABLED",
+        "AVATAR_UPLOADS_BUCKET",
+        "AVATAR_IMAGE_BASE_URL",
+        "AVATAR_CLOUDFRONT_PUBLIC_KEY_ID",
+    )
     environment = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
@@ -39,7 +78,11 @@ def main():
         "DB_URL": config["db_url"],
         "DB_USERNAME": secret["username"],
         "DB_PASSWORD": secret["password"],
-        **{name: os.environ[name] for name in auth_variables if name in os.environ},
+        "APP_DEPLOYMENT_ENV": config["deployment_env"],
+        "AUTH_JWT_SECRET_BASE64": jwt_secret,
+        "AVATAR_AWS_REGION": config["region"],
+        "AVATAR_SIGNING_KEY_PARAMETER": parameters["AVATAR_SIGNING_KEY"],
+        **{name: os.environ[name] for name in optional_variables if name in os.environ},
         "SPRING_APPLICATION_JSON": json.dumps(
             {
                 "server": {"address": "127.0.0.1", "port": 8080},
@@ -69,5 +112,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception:
-        # Never put the decrypted secret or AWS CLI stdout/stderr in journald.
-        raise SystemExit("Application startup failed; check IAM, DB connectivity and secret configuration.") from None
+        # Never put decrypted secrets or AWS CLI stdout/stderr in journald.
+        raise SystemExit("Application startup failed; check IAM, Secrets Manager and Parameter Store configuration.") from None

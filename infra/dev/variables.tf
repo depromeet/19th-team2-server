@@ -51,7 +51,7 @@ variable "avatar_cloudfront_public_key_pem" {
 variable "avatar_signing_key_parameter" {
   description = "RSA-2048 개인 키를 Base64 PKCS#8 DER로 저장한 SSM SecureString 경로."
   type        = string
-  default     = "/team2/dev/avatar/signing-key"
+  default     = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
   validation {
     condition     = can(regex("^(/[A-Za-z0-9_.-]+)+$", var.avatar_signing_key_parameter))
     error_message = "SSM SecureString의 절대 경로를 입력하세요."

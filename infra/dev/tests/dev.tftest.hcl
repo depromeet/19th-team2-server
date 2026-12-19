@@ -17,6 +17,9 @@ mock_provider "aws" {
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::123456789012:role/test" }
   }
+  mock_resource "aws_kms_key" {
+    defaults = { arn = "arn:aws:kms:ap-northeast-2:123456789012:key/test" }
+  }
 }
 
 variables {
@@ -71,6 +74,40 @@ run "private_database_and_no_ssh" {
   assert {
     condition     = output.avatar_application_properties == "app.member.avatar-uploads.enabled=false"
     error_message = "The external configuration must disable uploads when storage is disabled."
+  }
+  assert {
+    condition = (
+      aws_db_instance.database.manage_master_user_password &&
+      jsondecode(local.server_config).deployment_env == "dev" &&
+      jsondecode(local.server_config).secret_parameters == {
+        AUTH_JWT_SECRET_BASE64 = "/team2/dev/secrets/AUTH_JWT_SECRET_BASE64"
+        AVATAR_SIGNING_KEY     = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
+      }
+    )
+    error_message = "RDS manages its password and application secrets use environment-specific parameter names."
+  }
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.app.policy).Statement : try(
+        statement.Sid == "RestrictParameterReads" && statement.Effect == "Deny" &&
+        toset(statement.Action) == toset(["ssm:GetParameter*"]) &&
+        toset(statement.NotResource) == toset(local.secret_parameter_arns),
+        false
+      )
+    ])
+    error_message = "The EC2 SSM managed policy must not grant access to unrelated parameter values."
+  }
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.app.policy).Statement : try(
+        statement.Sid == "DecryptApplicationSecrets" && statement.Effect == "Allow" &&
+        toset(statement.Action) == toset(["kms:Decrypt"]) && statement.Resource == aws_kms_key.parameter_store.arn &&
+        statement.Condition.StringEquals["kms:ViaService"] == "ssm.ap-northeast-2.amazonaws.com" &&
+        toset(statement.Condition.StringEquals["kms:EncryptionContext:PARAMETER_ARN"]) == toset(local.secret_parameter_arns),
+        false
+      )
+    ]) && aws_kms_key.parameter_store.enable_key_rotation
+    error_message = "Only the designated application secrets may be decrypted with the environment's rotating key."
   }
 }
 
@@ -245,7 +282,7 @@ run "avatar_uploads_private_storage" {
   }
   assert {
     condition = alltrue([
-      jsondecode(aws_iam_role_policy.avatars[0].policy).Statement[2].Resource == "arn:aws:ssm:ap-northeast-2:123456789012:parameter/team2/dev/avatar/signing-key",
+      jsondecode(aws_iam_role_policy.avatars[0].policy).Statement[2].Resource == "arn:aws:ssm:ap-northeast-2:123456789012:parameter/team2/dev/secrets/AVATAR_SIGNING_KEY",
       jsondecode(aws_iam_role_policy.avatars[0].policy).Statement[2].Action == "ssm:GetParameter",
     ])
     error_message = "The avatar role must reference the exact private key SecureString parameter."

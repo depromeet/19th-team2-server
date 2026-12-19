@@ -6,7 +6,7 @@ ConditionPathExists=/opt/team2/current/app.jar
 
 [Service]
 Type=simple
-# The launcher retrieves the secret as root, then drops UID/GID before exec(java).
+# The launcher retrieves DB and application secrets, then drops UID/GID before exec(java).
 ExecStart=/usr/local/libexec/team2-start
 WorkingDirectory=/var/lib/team2
 Restart=on-failure

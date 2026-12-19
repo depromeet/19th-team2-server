@@ -29,6 +29,37 @@ resource "aws_iam_role_policy" "app" {
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue"]
         Resource = aws_db_instance.database.master_user_secret[0].secret_arn
+      },
+      {
+        Sid      = "ReadApplicationSecrets"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter"]
+        Resource = local.secret_parameter_arns
+      },
+      {
+        # AmazonSSMManagedInstanceCore also allows GetParameter(s) on every parameter.
+        Sid         = "RestrictParameterReads"
+        Effect      = "Deny"
+        Action      = ["ssm:GetParameter*"]
+        NotResource = local.secret_parameter_arns
+      },
+      {
+        Sid      = "DenyParameterHistoryAndPathReads"
+        Effect   = "Deny"
+        Action   = ["ssm:GetParameterHistory", "ssm:GetParametersByPath"]
+        Resource = "*"
+      },
+      {
+        Sid      = "DecryptApplicationSecrets"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = aws_kms_key.parameter_store.arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService"                      = "ssm.${var.aws_region}.amazonaws.com"
+            "kms:EncryptionContext:PARAMETER_ARN" = local.secret_parameter_arns
+          }
+        }
       }
     ]
   })
