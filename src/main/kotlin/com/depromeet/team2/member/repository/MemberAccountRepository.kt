@@ -4,7 +4,7 @@ import com.depromeet.team2.member.entity.MemberAccount
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.Repository
-import java.time.LocalDateTime
+import java.time.Instant
 
 interface MemberAccountRepository : Repository<MemberAccount, Long> {
     @Query(
@@ -38,6 +38,6 @@ interface MemberAccountRepository : Repository<MemberAccount, Long> {
     fun insertIfAbsent(
         loginIssuer: String,
         loginSubject: String,
-        now: LocalDateTime,
+        now: Instant,
     ): Int
 }

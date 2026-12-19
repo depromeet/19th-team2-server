@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Duration
-import java.time.LocalDateTime
+import java.time.Instant
 import java.util.UUID
 
 @Service
@@ -61,7 +61,7 @@ class MemberProfileService(
                 request.hourlyRateKrw,
                 "${adjectives.random()} ${nouns.random()}",
                 avatars.selectableIds.random(),
-                LocalDateTime.now(),
+                Instant.now(),
             ) == 1
         val profile = checkNotNull(profiles.findByAccountId(accountId))
         if (profile.hourlyRateKrw != request.hourlyRateKrw) throw MemberProfileAlreadyExistsException

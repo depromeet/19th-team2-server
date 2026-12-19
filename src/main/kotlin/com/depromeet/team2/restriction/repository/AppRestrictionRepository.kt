@@ -6,7 +6,7 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.Repository
-import java.time.LocalDateTime
+import java.time.Instant
 import java.time.LocalTime
 import java.util.UUID
 
@@ -47,7 +47,7 @@ interface AppRestrictionRepository : Repository<AppRestriction, Long> {
         freeStart: LocalTime?,
         freeEnd: LocalTime?,
         enabled: Boolean,
-        now: LocalDateTime,
+        now: Instant,
     ): Int
 
     @Modifying

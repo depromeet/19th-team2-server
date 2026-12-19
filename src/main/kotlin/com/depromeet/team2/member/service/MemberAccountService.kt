@@ -4,7 +4,7 @@ import com.depromeet.team2.member.repository.MemberAccountRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDateTime
+import java.time.Instant
 
 @Service
 class MemberAccountService(
@@ -24,7 +24,7 @@ class MemberAccountService(
     ): Long {
         require(loginIssuer != TEMPORARY_LOGIN_ISSUER) { "Temporary accounts are registered manually" }
         accounts.findAccountId(loginIssuer, loginSubject)?.let { return it }
-        accounts.insertIfAbsent(loginIssuer, loginSubject, LocalDateTime.now())
+        accounts.insertIfAbsent(loginIssuer, loginSubject, Instant.now())
         return checkNotNull(accounts.findAccountId(loginIssuer, loginSubject))
     }
 
