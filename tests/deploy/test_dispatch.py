@@ -137,11 +137,15 @@ class ServerStartTest(unittest.TestCase):
                 "secret_parameters": {
                     "AUTH_JWT_SECRET_BASE64": self.jwt_parameter,
                     "AVATAR_SIGNING_KEY": self.avatar_parameter,
+                    "KAKAO_APP_ID": "/team2/dev/secrets/KAKAO_APP_ID",
+                    "KAKAO_ADMIN_KEY": "/team2/dev/secrets/KAKAO_ADMIN_KEY",
                 },
             }
         ))
         self.db_secret = SimpleNamespace(stdout='{"username":"user","password":"never-log-me"}')
         self.jwt_secret = SimpleNamespace(stdout='{"Type":"SecureString","Value":"test-key"}')
+        self.kakao_app_id = SimpleNamespace(stdout='{"Type":"SecureString","Value":"1234"}')
+        self.kakao_admin_key = SimpleNamespace(stdout='{"Type":"SecureString","Value":"admin-key"}')
         self.user = SimpleNamespace(pw_gid=1000, pw_uid=1000)
 
     def test_startup_drops_privileges_and_never_writes_secret_file(self):
@@ -149,7 +153,7 @@ class ServerStartTest(unittest.TestCase):
             "APP_DEPLOYMENT_ENV": "prod",
             "AUTH_JWT_SECRET_BASE64": "stale-key",
             "AUTH_JWT_ISSUER": "test-issuer",
-            "KAKAO_APP_ID": "1234",
+            "KAKAO_APP_ID": "stale-app-id",
             "AVATAR_UPLOADS_ENABLED": "true",
             "AVATAR_UPLOADS_BUCKET": "test-bucket",
             "AVATAR_IMAGE_BASE_URL": "https://images.test",
@@ -160,7 +164,7 @@ class ServerStartTest(unittest.TestCase):
         with (
             patch("builtins.open", return_value=self.config) as opened,
             patch.dict(launcher.os.environ, environment, clear=True),
-            patch.object(launcher.subprocess, "run", side_effect=[self.db_secret, self.jwt_secret]) as aws,
+            patch.object(launcher.subprocess, "run", side_effect=[self.db_secret, self.jwt_secret, self.kakao_app_id, self.kakao_admin_key]) as aws,
             patch.object(launcher.pwd, "getpwnam", return_value=self.user),
             patch.object(launcher.os, "setgroups", side_effect=lambda _: order.append("groups")),
             patch.object(launcher.os, "setgid", side_effect=lambda _: order.append("gid")),
@@ -170,7 +174,11 @@ class ServerStartTest(unittest.TestCase):
             launcher.main()
             self.assertEqual(order, ["groups", "gid", "uid", "exec"])
             self.assertEqual(opened.call_count, 1)
-            self.assertEqual(aws.call_count, 2)
+            self.assertEqual(aws.call_count, 4)
+            self.assertEqual(
+                [call.args[0][4] for call in aws.call_args_list[1:]],
+                [self.jwt_parameter, "/team2/dev/secrets/KAKAO_APP_ID", "/team2/dev/secrets/KAKAO_ADMIN_KEY"],
+            )
             self.assertEqual(aws.call_args_list[0].args[0][:3], ["aws", "secretsmanager", "get-secret-value"])
             self.assertEqual(
                 aws.call_args_list[1].args[0],
@@ -183,11 +191,12 @@ class ServerStartTest(unittest.TestCase):
             self.assertEqual(jvm_environment["DB_PASSWORD"], "never-log-me")
             self.assertEqual(jvm_environment["APP_DEPLOYMENT_ENV"], "dev")
             self.assertEqual(jvm_environment["AUTH_JWT_SECRET_BASE64"], "test-key")
+            self.assertEqual(jvm_environment["KAKAO_APP_ID"], "1234")
+            self.assertEqual(jvm_environment["KAKAO_ADMIN_KEY"], "admin-key")
             self.assertEqual(jvm_environment["AVATAR_SIGNING_KEY_PARAMETER"], self.avatar_parameter)
             self.assertEqual(jvm_environment["AVATAR_AWS_REGION"], "ap-northeast-2")
             for name in (
                 "AUTH_JWT_ISSUER",
-                "KAKAO_APP_ID",
                 "AVATAR_UPLOADS_ENABLED",
                 "AVATAR_UPLOADS_BUCKET",
                 "AVATAR_IMAGE_BASE_URL",

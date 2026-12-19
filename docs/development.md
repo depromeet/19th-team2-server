@@ -26,7 +26,8 @@ cp .env.example .env
 export APP_DEPLOYMENT_ENV=dev
 export AUTH_JWT_SECRET_BASE64="$(openssl rand -base64 32)"
 export KAKAO_APP_ID=123456   # 카카오 개발자 콘솔 > 앱 > 앱 ID
-export KAKAO_ADMIN_KEY=...   # 카카오 개발자 콘솔 > 앱 키 > 어드민 키 (비밀값: 커밋 · 로그 금지)
+read -rs KAKAO_ADMIN_KEY      # 실행 후 어드민 키를 붙여 넣고 Enter (셸 기록에 남지 않음)
+export KAKAO_ADMIN_KEY
 ./gradlew bootRun
 curl localhost:8080/actuator/health   # {"status":"UP"}
 ```

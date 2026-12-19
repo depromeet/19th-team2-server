@@ -82,6 +82,8 @@ run "private_database_and_no_ssh" {
       jsondecode(local.server_config).secret_parameters == {
         AUTH_JWT_SECRET_BASE64 = "/team2/dev/secrets/AUTH_JWT_SECRET_BASE64"
         AVATAR_SIGNING_KEY     = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
+        KAKAO_APP_ID           = "/team2/dev/secrets/KAKAO_APP_ID"
+        KAKAO_ADMIN_KEY        = "/team2/dev/secrets/KAKAO_ADMIN_KEY"
       }
     )
     error_message = "RDS manages its password and application secrets use environment-specific parameter names."

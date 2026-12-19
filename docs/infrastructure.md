@@ -87,6 +87,8 @@ AWS 배포 환경에서 애플리케이션 비밀값은 기본적으로 Paramete
 | 파라미터 이름 | 값 | 등록 시점 |
 |---|---|---|
 | `/team2/dev/secrets/AUTH_JWT_SECRET_BASE64` | 32바이트 이상의 Base64 JWT 서명 키 | 배포 전 필수 |
+| `/team2/dev/secrets/KAKAO_APP_ID` | 카카오 앱 ID(숫자). 비밀값은 아니지만 같은 방식으로 관리 | 배포 전 필수 |
+| `/team2/dev/secrets/KAKAO_ADMIN_KEY` | 카카오 어드민 키. 탈퇴 시 연결 끊기 | 배포 전 필수 |
 | `/team2/dev/secrets/AVATAR_SIGNING_KEY` | RSA-2048 PKCS#8 DER 개인 키의 Base64 값 | 아바타 업로드 활성화 전 |
 
 기존 사진 서명 키의 경로를 유지하려면 `avatar_signing_key_parameter`에 해당 경로를 지정합니다. IAM 권한, 시작 설정, 사진 저장소 출력에는 같은 경로를 사용합니다.
@@ -114,8 +116,8 @@ RDS 관리 계정 비밀번호는 RDS의 관리형 기능을 통해 Secrets Mana
 `develop`·`main` 대상 PR과 두 브랜치 push는 CI를 실행하고, `develop` push·수동 실행만 CI 통과 및 `DEV_DEPLOY_ENABLED=true` 조건으로 개발 배포를 실행합니다.
 Terraform의 실제 변경은 담당자가 로컬에서 검토·적용합니다.
 
-JAR을 배포하기 전에 해당 환경의 JWT 키를 Parameter Store에 등록하고 EC2의 앱 서비스에 `KAKAO_APP_ID`를 설정합니다.
-개발·데모에는 `dev`, 운영에는 `prod`를 사용합니다. 실행 스크립트가 환경 이름과 JWT 키, 카카오 앱 ID를 JVM에 전달합니다.
+JAR을 배포하기 전에 해당 환경의 JWT 키와 카카오 앱 ID · 어드민 키를 Parameter Store에 등록합니다.
+개발·데모에는 `dev`, 운영에는 `prod`를 사용합니다. 실행 스크립트가 환경 이름과 이 값들을 JVM에 전달합니다.
 앱을 시작해 Flyway를 적용한 뒤 [임시 계정 등록](development.md#임시-계정-등록)의 SQL을 해당 환경의 DB에서 실행합니다.
 
 프로필 사진은 `enable_avatar_uploads=true`일 때 저장소·CDN·IAM 권한을 생성합니다. 기존 EC2에는 Terraform 출력의 `avatar_application_properties`를 Spring Boot 외부 설정 파일로 연결하고 앱 서비스만 재시작합니다. [사진 저장소 설정](infrastructure-setup.md#프로필-사진-저장소-설정)에서 사진 관련 리소스만 적용하는 절차를 제공합니다. 서명 개인 키는 앱 시작 전에 전용 KMS 키로 암호화한 SSM SecureString에 등록하고 Terraform에는 공개 키와 파라미터 경로만 전달합니다. 사진 버킷에는 버전 관리를 적용하지 않으므로 사진 교체로 인한 삭제와 기존 미참조 객체 정리 작업이 객체를 실제로 제거합니다.
