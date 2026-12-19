@@ -4,11 +4,9 @@ import com.depromeet.team2.activity.dto.ActivityCountsResponse
 import com.depromeet.team2.activity.dto.AppStopAttempt
 import com.depromeet.team2.activity.dto.MissionAttempt
 import com.depromeet.team2.activity.service.ActivityService
-import com.depromeet.team2.global.config.UTC_TIME_ZONE_ID
 import com.depromeet.team2.global.payload.ApiResponse
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
-import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.springframework.http.ResponseEntity
@@ -64,9 +62,9 @@ class ActivityController(
     @Operation(summary = "오늘의 미션 완료와 앱 멈추기 성공 횟수 조회")
     fun countToday(
         principal: Principal,
-        @Parameter(description = "집계 시간대의 IANA ID", schema = Schema(defaultValue = UTC_TIME_ZONE_ID))
-        @RequestParam(required = false)
-        timeZone: String?,
+        @Parameter(description = "집계 시간대의 IANA ID")
+        @RequestParam(defaultValue = "Asia/Seoul")
+        timeZone: String,
     ): ResponseEntity<ApiResponse<ActivityCountsResponse>> =
         ApiResponse.ok(activities.countToday(principal.name.toLong(), timeZone))
 }

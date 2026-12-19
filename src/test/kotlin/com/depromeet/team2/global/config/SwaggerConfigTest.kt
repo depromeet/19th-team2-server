@@ -99,7 +99,7 @@ class SwaggerConfigTest {
             jsonPath("$.paths['/api/v1/missions'].get.summary") { value("전체 미션 목록 조회") }
             jsonPath("$parameter.name") { value("timeZone") }
             jsonPath("$parameter.required") { value(false) }
-            jsonPath("$parameter.schema.default") { value("UTC") }
+            jsonPath("$parameter.schema.default") { value("Asia/Seoul") }
         }
     }
 

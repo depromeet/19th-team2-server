@@ -257,19 +257,20 @@ class RemainingApiFlowTest {
         call(POST, MISSION_ATTEMPTS, token, missionAttempt(UUID.randomUUID(), seoulMidnight, false), 201)
         call(POST, STOP_ATTEMPTS, token, stopAttempt(UUID.randomUUID(), seoulMidnight, false), 201)
         call(POST, STOP_ATTEMPTS, token, stopAttempt(UUID.randomUUID(), seoulMidnight), 201)
-        val utc = call(GET, COUNTS, token, expected = 200)
+        val utc = call(GET, "$COUNTS?timeZone=UTC", token, expected = 200)
         assertEquals("UTC", utc.path("timeZone").asString())
-        assertEquals(utc, call(GET, "$COUNTS?timeZone=UTC", token, expected = 200))
         assertEquals("2026-12-15", utc.path("date").asString())
         assertEquals(3, utc.path("missionCompletedCount").asInt())
         assertEquals(1, utc.path("appStopSuccessCount").asInt())
-        val seoul = call(GET, "$COUNTS?timeZone=Asia%2FSeoul", token, expected = 200)
+        val seoul = call(GET, COUNTS, token, expected = 200)
         assertEquals("Asia/Seoul", seoul.path("timeZone").asString())
+        assertEquals(seoul, call(GET, "$COUNTS?timeZone=Asia%2FSeoul", token, expected = 200))
+        assertEquals(seoul, call(GET, "$COUNTS?timeZone=", token, expected = 200))
         assertEquals("2026-12-16", seoul.path("date").asString())
         assertEquals(1, seoul.path("missionCompletedCount").asInt())
         assertEquals(1, seoul.path("appStopSuccessCount").asInt())
 
-        for (path in listOf("$COUNTS?timeZone=", "$COUNTS?timeZone=Not%2FAZone")) {
+        for (path in listOf("$COUNTS?timeZone=%20", "$COUNTS?timeZone=Not%2FAZone")) {
             val invalid = call(GET, path, token, expected = 400)
             assertEquals(
                 "timeZone",

@@ -80,7 +80,7 @@ SQL
 
 서버 기본 타임존은 `UTC`로 고정합니다. `LocalDateTime.now()`와 로그 시각, DB의 생성·수정 시각을 UTC 기준으로 통일합니다.
 
-- `GET /api/v1/me/activity-counts`의 `timeZone`을 생략하면 `UTC`를 사용합니다. IANA 시간대를 지정하면 해당 시간대의 오늘을 집계합니다.
+- `GET /api/v1/me/activity-counts`의 `timeZone`이 생략되거나 빈 값이면 요청 기본값인 `Asia/Seoul`을 사용합니다. IANA 시간대를 지정하면 해당 시간대의 오늘을 집계합니다.
 - 프로필 이미지 미참조 업로드 정리 작업은 UTC 기준 매일 18:30(한국 시각 다음 날 03:30)에 실행합니다.
 - 실행: `Team2ServerApplication.kt` 의 `main()` 에서 Spring 을 띄우기 전에 고정합니다.
 - 테스트: 테스트는 `main()`을 거치지 않으므로 `build.gradle.kts`에서 `-Duser.timezone=UTC`를 지정합니다.
