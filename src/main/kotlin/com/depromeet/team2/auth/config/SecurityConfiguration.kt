@@ -19,7 +19,6 @@ internal const val KAKAO_LOGIN_PATH = "/api/v1/auth/login/kakao"
 internal const val REISSUE_PATH = "/api/v1/auth/reissue"
 internal const val LOGOUT_PATH = "/api/v1/auth/logout"
 
-/** 인증 없이 부르는 경로. 만료된 access token 이 헤더에 남아 있어도 401 이 나지 않도록 Bearer 헤더를 읽지 않는다. */
 private val PUBLIC_PATHS = arrayOf(TEMPORARY_LOGIN_PATH, KAKAO_LOGIN_PATH, REISSUE_PATH, LOGOUT_PATH)
 
 @Configuration(proxyBeanMethods = false)

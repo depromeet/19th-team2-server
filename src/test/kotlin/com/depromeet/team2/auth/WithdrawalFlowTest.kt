@@ -77,7 +77,6 @@ class WithdrawalFlowTest {
                 content = """{"refreshToken":"$refresh"}"""
             }.andExpect { status { isUnauthorized() } }
 
-        // 다시 로그인하면 새 계정으로 시작한다
         assertTrue(!kakaoLogin(kakaoId).path("hasProfile").asBoolean())
         assertTrue(accountIdOf(kakaoId) != accountId)
     }
@@ -175,7 +174,6 @@ class WithdrawalFlowTest {
         val targetId: Long,
     )
 
-    /** 로그인은 항상 성공시키고, 연결 끊기 호출을 기록한다. 회원번호로 카카오 실패를 흉내 낸다. */
     @TestConfiguration(proxyBeanMethods = false)
     class RecordingKakao {
         @Bean
