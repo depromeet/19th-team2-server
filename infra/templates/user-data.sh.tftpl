@@ -59,7 +59,7 @@ curl --fail --silent --show-error --location --retry 3 \
   --output checksums.txt
 expected=$(awk '$2 == "caddy_${caddy_version}_linux_arm64.tar.gz" {print $1}' checksums.txt)
 test -n "$expected"
-printf '%s  caddy.tar.gz\n' "$expected" | sha256sum --check --status
+printf '%s  caddy.tar.gz\n' "$expected" | sha512sum --check --status
 tar -xzf caddy.tar.gz caddy
 install -m 0755 caddy /usr/local/bin/caddy
 id caddy >/dev/null 2>&1 || useradd --system --home-dir /var/lib/caddy --shell /sbin/nologin caddy

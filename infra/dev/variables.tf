@@ -58,6 +58,16 @@ variable "avatar_signing_key_parameter" {
   }
 }
 
+variable "github_oidc_subject_prefix" {
+  description = "GitHub OIDC 토큰 sub 의 저장소 부분. 저장소가 불변 subject(use_immutable_subject)를 쓰면 조직 · 저장소 ID 가 붙는다."
+  type        = string
+  default     = "repo:depromeet@18240792/19th-team2-server@1453943813"
+  validation {
+    condition     = can(regex("^repo:[^:]+$", var.github_oidc_subject_prefix))
+    error_message = "github_oidc_subject_prefix는 repo:로 시작하고 ref 부분은 포함하지 않습니다."
+  }
+}
+
 variable "github_repository" {
   type    = string
   default = "depromeet/19th-team2-server"

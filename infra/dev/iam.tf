@@ -117,7 +117,11 @@ resource "aws_iam_role" "deploy" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:ref:refs/heads/develop"
+          # 저장소 OIDC 설정이 불변 subject 를 쓰면 sub 에 조직 · 저장소 ID 가 붙는다. 이전 형식도 함께 허용한다.
+          "token.actions.githubusercontent.com:sub" = [
+            "${var.github_oidc_subject_prefix}:ref:refs/heads/develop",
+            "repo:${var.github_repository}:ref:refs/heads/develop",
+          ]
         }
       }
     }]
