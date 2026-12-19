@@ -2,7 +2,7 @@ package com.depromeet.team2.auth.controller
 
 import com.depromeet.team2.auth.config.KAKAO_LOGIN_PATH
 import com.depromeet.team2.auth.dto.KakaoLoginRequest
-import com.depromeet.team2.auth.dto.KakaoLoginResponse
+import com.depromeet.team2.auth.dto.SocialLoginResponse
 import com.depromeet.team2.auth.service.KakaoLoginService
 import com.depromeet.team2.global.payload.ApiResponse
 import com.depromeet.team2.global.payload.ErrorResponse
@@ -60,7 +60,7 @@ class KakaoLoginController(
     )
     fun login(
         @Valid @RequestBody request: KakaoLoginRequest,
-    ): ResponseEntity<ApiResponse<KakaoLoginResponse>> =
+    ): ResponseEntity<ApiResponse<SocialLoginResponse>> =
         ApiResponse.of(SuccessCode.OK, logins.login(request.kakaoAccessToken)) {
             it.setCacheControl(CacheControl.noStore())
         }

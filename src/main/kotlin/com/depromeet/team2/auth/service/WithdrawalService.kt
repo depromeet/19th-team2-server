@@ -1,8 +1,11 @@
 package com.depromeet.team2.auth.service
 
+import com.depromeet.team2.auth.client.AppleApiClient
 import com.depromeet.team2.auth.client.KakaoApiClient
+import com.depromeet.team2.auth.config.AppleProperties
 import com.depromeet.team2.auth.config.KakaoProperties
 import com.depromeet.team2.auth.exception.AuthErrorCode
+import com.depromeet.team2.auth.repository.AppleCredentialRepository
 import com.depromeet.team2.global.exception.DynamicException
 import com.depromeet.team2.member.service.MemberAccountService
 import org.springframework.stereotype.Service
@@ -15,12 +18,19 @@ class WithdrawalService(
     private val accounts: MemberAccountService,
     private val kakao: KakaoApiClient,
     private val properties: KakaoProperties,
+    private val apple: AppleApiClient,
+    private val appleProperties: AppleProperties,
+    private val appleClientSecrets: AppleClientSecretFactory,
+    private val appleCredentials: AppleCredentialRepository,
     private val mapper: ObjectMapper,
 ) {
     // 계정을 먼저 지우면 연결 끊기가 실패했을 때 우리 쪽 기록 없이 카카오 연결만 남는다.
     fun withdraw(accountId: Long) {
         val login = accounts.findLogin(accountId) ?: return
-        if (login.loginIssuer == KakaoLoginService.KAKAO_LOGIN_ISSUER) unlinkKakao(login.loginSubject.toLong())
+        when (login.loginIssuer) {
+            KakaoLoginService.KAKAO_LOGIN_ISSUER -> unlinkKakao(login.loginSubject.toLong())
+            AppleLoginService.APPLE_LOGIN_ISSUER -> appleCredentials.findRefreshToken(accountId)?.let(::revokeApple)
+        }
         accounts.delete(accountId)
     }
 
@@ -35,6 +45,25 @@ class WithdrawalService(
             throw unlinkFailed(e, "카카오 연결 끊기 실패")
         }
     }
+
+    private fun revokeApple(refreshToken: String) {
+        try {
+            apple.revoke(appleProperties.clientId, appleClientSecrets.create(), refreshToken, "refresh_token")
+        } catch (e: HttpClientErrorException) {
+            if (appleError(e) == AppleLoginService.INVALID_GRANT) return
+            throw revokeFailed(e, "Apple 응답 ${e.statusCode.value()} error=${appleError(e)}")
+        } catch (e: RestClientException) {
+            throw revokeFailed(e, "Apple 토큰 revoke 실패")
+        }
+    }
+
+    private fun appleError(e: HttpClientErrorException): String? =
+        runCatching { mapper.readTree(e.responseBodyAsString).path("error").asString() }.getOrNull()
+
+    private fun revokeFailed(
+        cause: Exception,
+        detail: String,
+    ) = DynamicException(AuthErrorCode.AUTH_APPLE_REVOKE_FAILED, detail = detail, cause = cause)
 
     private fun kakaoErrorCode(e: HttpClientErrorException): Int? =
         runCatching { mapper.readTree(e.responseBodyAsString).path("code") }

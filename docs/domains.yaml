@@ -3,7 +3,7 @@ domains:
     description: 공통 모듈 (config · exception · payload · entity)
     dependsOn: []
   auth:
-    description: 카카오 · 임시 코드 로그인, JWT 발급·검증, 리프레시 토큰
+    description: 카카오 · Apple · 임시 코드 로그인, JWT 발급·검증, 리프레시 토큰
     dependsOn: [member]
   member:
     description: 로그인 계정과 사용자 프로필 관리

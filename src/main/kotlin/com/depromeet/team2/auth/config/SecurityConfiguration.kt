@@ -16,10 +16,11 @@ import tools.jackson.databind.ObjectMapper
 
 internal const val TEMPORARY_LOGIN_PATH = "/api/v1/auth/temporary-login"
 internal const val KAKAO_LOGIN_PATH = "/api/v1/auth/login/kakao"
+internal const val APPLE_LOGIN_PATH = "/api/v1/auth/login/apple"
 internal const val REISSUE_PATH = "/api/v1/auth/reissue"
 internal const val LOGOUT_PATH = "/api/v1/auth/logout"
 
-private val PUBLIC_PATHS = arrayOf(TEMPORARY_LOGIN_PATH, KAKAO_LOGIN_PATH, REISSUE_PATH, LOGOUT_PATH)
+private val PUBLIC_PATHS = arrayOf(TEMPORARY_LOGIN_PATH, KAKAO_LOGIN_PATH, APPLE_LOGIN_PATH, REISSUE_PATH, LOGOUT_PATH)
 
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration(

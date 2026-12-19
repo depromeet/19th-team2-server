@@ -26,6 +26,12 @@ app:
       app-id: ${KAKAO_APP_ID:}
       admin-key: ${KAKAO_ADMIN_KEY:}
       base-url: https://kapi.kakao.com
+    apple:
+      client-id: ${APPLE_CLIENT_ID:com.depromeet.team2}
+      team-id: ${APPLE_TEAM_ID:}
+      key-id: ${APPLE_KEY_ID:}
+      private-key: ${APPLE_PRIVATE_KEY:}
+      base-url: https://appleid.apple.com
   member:
     avatar-uploads:
       enabled: ${AVATAR_UPLOADS_ENABLED:false}
