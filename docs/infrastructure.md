@@ -117,7 +117,7 @@ RDS 관리 계정 비밀번호는 RDS의 관리형 기능을 통해 Secrets Mana
 
 앱 배포 경로는 GitHub Actions → 배포용 S3 → SSM Run Command → EC2의 `server-deploy.sh` → systemd입니다.
 `develop`·`main` 대상 PR과 두 브랜치 push는 CI를 실행합니다. 원본 저장소의 PR에는 Terraform plan 역할을 부여해 실제 State 기준 변경 내역을 확인합니다.
-`main` 병합 또는 현재 main의 수동 실행에서는 CI 통과 후 Apply 역할을 사용해 새 plan을 생성한 뒤 같은 실행에서 apply합니다. Apply 성공 후 Terraform의 출력값과 기존 앱 배포 역할을 사용하여 새 EC2에도 같은 커밋의 JAR을 배포합니다. main 배포는 한 번에 하나씩 실행하고 이전 커밋의 배포를 방지합니다.
+`main` 병합 또는 현재 main의 수동 실행에서는 CI 통과 후 Apply 역할을 사용해 새 plan을 생성한 뒤 같은 실행에서 apply합니다. Apply 직전에 최신 main 커밋을 확인하고, Apply 성공 후에는 main에 새 커밋이 들어와도 같은 실행에서 검증한 JAR을 배포하여 EC2의 서비스를 복구합니다. main 배포는 한 번에 하나씩 실행하며, 이전 실행의 배포 job만 재실행할 때는 현재 main 커밋인지 다시 확인합니다.
 
 Terraform 실행 역할은 AWS CLI로 별도 생성합니다. 기존 OIDC provider를 재사용하고 plan은 내부 PR, apply는 main branch의 불변 OIDC subject로 제한합니다. Plan 역할은 State 읽기와 lockfile 읽기·쓰기·삭제, 인프라 조회를 허용하며 Apply 역할은 dev State 쓰기와 정의된 리소스 관리 권한을 추가로 허용합니다. State 버킷의 생성 및 Terraform 실행 역할의 관리는 별도로 수행합니다. 생성 방법은 [최초 세팅 가이드](infrastructure-setup.md#github-variables-등록첫-배포)를 참고합니다.
 

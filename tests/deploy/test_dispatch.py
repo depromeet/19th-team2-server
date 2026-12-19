@@ -110,14 +110,15 @@ class DispatchTest(unittest.TestCase):
                 dispatch.main()
             call.assert_not_called()
 
-    def test_stale_commit_does_not_send_deployment_command(self):
+    def test_stale_deployment_only_rerun_does_not_send_deployment_command(self):
         values = configuration()
         values.update(
             {
                 "GITHUB_REF": "refs/heads/main",
                 "GITHUB_SHA": "a" * 40,
                 "GITHUB_RUN_ID": "100",
-                "GITHUB_RUN_ATTEMPT": "1",
+                "GITHUB_RUN_ATTEMPT": "2",
+                "APPLIED_RELEASE": f"{'a' * 40}/100-1",
             }
         )
         with (
@@ -130,6 +131,32 @@ class DispatchTest(unittest.TestCase):
             dispatch.main()
             self.assertEqual(aws_call.call_count, 1)
             self.assertEqual(aws_call.call_args.args, ("sts", "get-caller-identity"))
+
+    def test_successful_apply_deploys_even_if_main_advances(self):
+        sha = "a" * 40
+        values = configuration()
+        values.update(
+            {
+                "GITHUB_REF": "refs/heads/main",
+                "GITHUB_SHA": sha,
+                "GITHUB_RUN_ID": "100",
+                "GITHUB_RUN_ATTEMPT": "1",
+                "APPLIED_RELEASE": f"{sha}/100-1",
+            }
+        )
+        with (
+            patch.dict(os.environ, values, clear=True),
+            patch.object(dispatch, "verify_artifact", return_value=(Path("app.jar"), "b" * 64)),
+            patch.object(dispatch, "aws", return_value={"Account": "123456789012"}),
+            patch.object(dispatch.subprocess, "run"),
+            patch.object(dispatch, "is_current_main", return_value=False) as current_main,
+            patch.object(dispatch, "send_deployment_command", return_value="command") as send,
+            patch.object(dispatch, "wait_for_command") as wait,
+        ):
+            dispatch.main()
+            current_main.assert_not_called()
+            send.assert_called_once_with(values["DEV_EC2_INSTANCE_ID"], f"releases/{sha}/100-1", "b" * 64, sha)
+            wait.assert_called_once_with("command", values["DEV_EC2_INSTANCE_ID"])
 
 
 class ServerStartTest(unittest.TestCase):

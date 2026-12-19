@@ -137,8 +137,11 @@ def main():
         check=True,
         timeout=180,
     )
-    if not is_current_main(sha):
-        print("Skipped deployment: this commit is no longer the main head.")
+    # An apply that succeeded in this attempt must finish deploying its own release,
+    # even if another commit was merged while the infrastructure was changing.
+    # A deployment-only rerun still needs to guard against reverting a newer release.
+    if os.environ.get("APPLIED_RELEASE") != f"{sha}/{run}" and not is_current_main(sha):
+        print("Skipped stale deployment retry: this commit is no longer the main head.")
         return
     instance_id = os.environ["DEV_EC2_INSTANCE_ID"]
     command_id = send_deployment_command(instance_id, key, digest, sha)
