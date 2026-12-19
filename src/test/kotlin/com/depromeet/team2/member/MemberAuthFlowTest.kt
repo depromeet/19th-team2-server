@@ -296,7 +296,8 @@ class MemberAuthFlowTest {
             .sql(
                 """
                 INSERT INTO member_accounts (login_issuer, login_subject, temporary_code_hash, created_at, updated_at)
-                VALUES ('temporary', :alias, :codeHash, LOCALTIMESTAMP, LOCALTIMESTAMP)
+                VALUES ('temporary', :alias, :codeHash, CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
+                        CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
                 ON CONFLICT (login_issuer, login_subject) DO UPDATE
                 SET temporary_code_hash = EXCLUDED.temporary_code_hash, updated_at = EXCLUDED.updated_at
                 """,

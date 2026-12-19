@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.web.HttpMediaTypeNotSupportedException
 import org.springframework.web.HttpRequestMethodNotSupportedException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.MissingServletRequestParameterException
@@ -24,6 +25,9 @@ class GlobalExceptionHandler {
 
     @ExceptionHandler(CodeException::class)
     fun handleCode(e: CodeException): ResponseEntity<ErrorResponse> = respond(e.errorCode)
+
+    @ExceptionHandler(InvalidRequestException::class)
+    fun handleInvalidRequest(e: InvalidRequestException) = respond(e.errorCode, fieldErrors = listOf(e.fieldError))
 
     @ExceptionHandler(DynamicException::class)
     fun handleDynamic(e: DynamicException) = respond(e.errorCode, detail = e.detail, cause = e)
@@ -67,6 +71,9 @@ class GlobalExceptionHandler {
             CommonErrorCode.COMMON_INVALID_REQUEST,
             fieldErrors = listOf(FieldErrorResponse(e.parameterName, "필수 파라미터가 누락되었습니다.")),
         )
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException::class)
+    fun handleUnsupportedMediaType() = respond(CommonErrorCode.COMMON_UNSUPPORTED_MEDIA_TYPE)
 
     @ExceptionHandler(MethodArgumentTypeMismatchException::class)
     fun handleTypeMismatch(e: MethodArgumentTypeMismatchException) =

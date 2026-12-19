@@ -9,6 +9,10 @@ import org.springframework.data.repository.Repository
 import java.time.LocalDateTime
 
 interface MemberProfileRepository : Repository<MemberProfile, Long> {
+    fun existsById(id: Long): Boolean
+
+    fun existsByAvatarId(avatarId: String): Boolean
+
     fun findByAccountId(accountId: Long): MemberProfile?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

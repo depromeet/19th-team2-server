@@ -43,6 +43,13 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")
 
+    // 프로필 사진 저장 및 서명 조회
+    implementation(platform("software.amazon.awssdk:bom:2.61.0"))
+    implementation("software.amazon.awssdk:cloudfront")
+    implementation("software.amazon.awssdk:s3")
+    implementation("software.amazon.awssdk:ssm")
+    implementation("software.amazon.awssdk:url-connection-client")
+
     // 도메인 경계
     implementation("org.springframework.modulith:spring-modulith-api")
 
@@ -100,6 +107,6 @@ configurations.matching { it.name.startsWith("ktlint") }.configureEach {
 
 tasks.withType<Test> {
     useJUnitPlatform()
-    jvmArgs("-Duser.timezone=Asia/Seoul")
+    jvmArgs("-Duser.timezone=UTC")
     inputs.file("docs/domains.yaml")
 }

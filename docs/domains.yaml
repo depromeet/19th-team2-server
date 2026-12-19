@@ -8,3 +8,12 @@ domains:
   member:
     description: 로그인 계정과 사용자 프로필 관리
     dependsOn: []
+  restriction:
+    description: 계정별 앱 제한 설정 관리
+    dependsOn: [member]
+  mission:
+    description: 공통 미션 목록 및 계정별 미션 ON/OFF 설정 관리
+    dependsOn: [member]
+  activity:
+    description: 미션 수행과 앱 멈추기 결과 기록 및 오늘 횟수 집계
+    dependsOn: [member, mission]

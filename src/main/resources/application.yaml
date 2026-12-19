@@ -7,6 +7,9 @@ spring:
       ddl-auto: validate
   flyway:
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      enabled: false
 
 springdoc:
   writer-with-order-by-keys: true
@@ -19,6 +22,14 @@ app:
   auth:
     jwt-secret-base64: ${AUTH_JWT_SECRET_BASE64:}
     issuer: ${AUTH_JWT_ISSUER:team2-server-${app.deployment-env}}
+  member:
+    avatar-uploads:
+      enabled: ${AVATAR_UPLOADS_ENABLED:false}
+      region: ${AVATAR_AWS_REGION:}
+      bucket: ${AVATAR_UPLOADS_BUCKET:}
+      base-url: ${AVATAR_IMAGE_BASE_URL:}
+      public-key-id: ${AVATAR_CLOUDFRONT_PUBLIC_KEY_ID:}
+      signing-key-parameter: ${AVATAR_SIGNING_KEY_PARAMETER:}
   cors:
     allowed-origins:
       - http://localhost:3000

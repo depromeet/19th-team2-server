@@ -1,17 +1,21 @@
 package com.depromeet.team2.global.payload
 
+import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.JsonInclude
+import io.swagger.v3.oas.annotations.media.Schema
 import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
-import java.time.LocalDateTime
+import java.time.Instant
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class ApiResponse<T>(
-    val isSuccess: Boolean = true,
+    val success: Boolean = true,
     val code: String,
     val message: String,
     val result: T? = null,
-    val timestamp: LocalDateTime = LocalDateTime.now(),
+    @get:JsonFormat(shape = JsonFormat.Shape.STRING, pattern = TIMESTAMP_PATTERN, timezone = "UTC")
+    @get:Schema(example = TIMESTAMP_EXAMPLE)
+    val timestamp: Instant = Instant.now(),
 ) {
     companion object {
         fun <T> of(
