@@ -5,6 +5,7 @@ import com.depromeet.team2.TestAuthConfiguration
 import com.depromeet.team2.TestcontainersConfiguration
 import com.depromeet.team2.auth.client.KakaoAccessTokenInfo
 import com.depromeet.team2.auth.client.KakaoApiClient
+import com.depromeet.team2.auth.client.KakaoUnlinkResponse
 import com.depromeet.team2.auth.config.AuthProperties
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -473,6 +474,12 @@ class KakaoLoginFlowTest {
                         else -> throw kakaoError(HttpStatus.UNAUTHORIZED, -401)
                     }
                 }
+
+                override fun unlink(
+                    authorization: String,
+                    targetIdType: String,
+                    targetId: Long,
+                ) = KakaoUnlinkResponse(targetId)
             }
     }
 

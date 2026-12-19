@@ -26,6 +26,14 @@ interface MemberAccountRepository : Repository<MemberAccount, Long> {
         loginSubject: String,
     ): Long?
 
+    @Query("select account from MemberAccount account where account.id = :id")
+    fun findAccount(id: Long): MemberAccount?
+
+    /** 프로필 · 앱 제한 · 미션 설정 · 수행 기록 · refresh token 은 FK ON DELETE CASCADE 로 함께 지워진다. */
+    @Modifying
+    @Query("delete from MemberAccount account where account.id = :id")
+    fun deleteAccount(id: Long): Int
+
     @Modifying
     @Query(
         value = """

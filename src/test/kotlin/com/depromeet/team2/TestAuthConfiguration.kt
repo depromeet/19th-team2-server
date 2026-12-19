@@ -15,7 +15,10 @@ class TestAuthConfiguration {
         DynamicPropertyRegistrar { registry ->
             registry.add("AUTH_JWT_SECRET_BASE64") { secret }
             registry.add("KAKAO_APP_ID") { TEST_KAKAO_APP_ID }
+            registry.add("KAKAO_ADMIN_KEY") { TEST_KAKAO_ADMIN_KEY }
         }
 }
 
 const val TEST_KAKAO_APP_ID = 1234L
+
+const val TEST_KAKAO_ADMIN_KEY = "test-admin-key"

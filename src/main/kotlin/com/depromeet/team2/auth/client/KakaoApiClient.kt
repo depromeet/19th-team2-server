@@ -2,11 +2,14 @@ package com.depromeet.team2.auth.client
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.RequestHeader
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.support.RestClientAdapter
 import org.springframework.web.service.annotation.GetExchange
 import org.springframework.web.service.annotation.HttpExchange
+import org.springframework.web.service.annotation.PostExchange
 import org.springframework.web.service.invoker.HttpServiceProxyFactory
 import java.net.URI
 
@@ -18,6 +21,17 @@ interface KakaoApiClient {
     fun getAccessTokenInfo(
         @RequestHeader(HttpHeaders.AUTHORIZATION) authorization: String,
     ): KakaoAccessTokenInfo?
+
+    /**
+     * 연결 끊기. 서비스 앱 어드민 키(`KakaoAK {ADMIN_KEY}`)로 회원번호를 지정해 끊는다. 사용자 토큰이 없어도 된다.
+     * https://developers.kakao.com/docs/ko/kakaologin/rest-api#unlink
+     */
+    @PostExchange("/v1/user/unlink", contentType = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    fun unlink(
+        @RequestHeader(HttpHeaders.AUTHORIZATION) authorization: String,
+        @RequestParam("target_id_type") targetIdType: String,
+        @RequestParam("target_id") targetId: Long,
+    ): KakaoUnlinkResponse?
 
     companion object {
         fun create(
@@ -40,4 +54,10 @@ class KakaoAccessTokenInfo(
     val id: Long?,
     @param:JsonProperty("app_id")
     val appId: Long?,
+)
+
+class KakaoUnlinkResponse(
+    /** 연결이 끊긴 카카오 회원번호 */
+    @param:JsonProperty("id")
+    val id: Long?,
 )
