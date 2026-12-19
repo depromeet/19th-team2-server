@@ -10,7 +10,7 @@ AWS 개발·데모 환경을 처음 만드는 담당자를 위한 절차입니�
 - AWS CLI v2. 플랜 상태 확인 명령은 2.27.50 이상이 필요합니다. `aws --version`으로 확인하고 낮으면 [AWS CLI 설치·업데이트 안내](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)에 따라 업데이트합니다.
 - 인프라 관리 권한이 있는 IAM 사용자와 CLI용 액세스 키
 
-인프라 관리 권한에는 VPC·EC2·RDS·S3·IAM·SSM·Secrets Manager 구성 권한과 State S3 key·`.tflock` 접근 권한이 필요합니다.
+인프라 관리 권한에는 VPC·EC2·RDS·S3·IAM·SSM·Secrets Manager 구성 권한과 State S3 key·`.tflock` 접근 권한이 필요합니다. 프로필 사진 업로드를 활성화하는 경우 CloudFront 구성 권한도 필요합니다.
 앱 배포용 GitHub 역할은 이후 Terraform이 별도로 생성합니다.
 
 > [!WARNING]
@@ -125,6 +125,7 @@ cp infra/dev/backend.hcl.example infra/dev/backend.hcl
 | 실제 12자리 AWS 계정 ID | 두 `terraform.tfvars`의 `aws_account_id` |
 | 고유한 State 버킷 이름 | bootstrap의 `state_bucket_name`, 두 `backend.hcl`의 `bucket`에 동일하게 |
 | 고유한 배포 버킷 이름 | dev의 `artifact_bucket_name` |
+| 프로필 사진 업로드 설정 | 선택적으로 dev의 `enable_avatar_uploads`·`avatar_bucket_name`·`avatar_cloudfront_public_key_pem`·`avatar_signing_key_parameter`. 아래 설정 절차 참고 |
 | PostgreSQL 18.x 버전·클래스·gp3 용량 | dev의 `db_engine_version`·`db_instance_class`·`db_allocated_storage` |
 | RDS 자동 백업 보관 기간 | dev의 `db_backup_retention_period`. 기본 1일(무료 플랜 상한)이며 유료 플랜 전환 후 늘릴 수 있음 |
 | GitHub 저장소·기존 OIDC provider | dev의 `github_repository`·`existing_github_oidc_provider_arn`. 기본 저장소는 `depromeet/19th-team2-server` |
@@ -152,6 +153,94 @@ RDS 클래스와 최소 저장 용량은 조회 결과에 맞춥니다. GitHub�
 provider가 없으면 Terraform이 생성합니다.
 
 실제 입력 파일은 Git에서 제외됩니다. DB 비밀번호는 RDS가 생성하므로 입력 파일에 넣지 않습니다.
+
+### 프로필 사진 저장소 설정
+
+프로필 사진 PUT 업로드와 CloudFront 서명 조회를 사용하려는 환경에서 준비합니다. AWS CLI 인증 계정이 `infra/dev/terraform.tfvars`의 `aws_account_id`와 일치하는지 먼저 확인합니다. 서명은 RSA-2048 키 쌍을 사용하며, 백엔드는 PKCS#8 DER를 표준 Base64로 인코딩한 개인 키를 SSM SecureString에서 조회합니다.
+
+최초 한 번만 키 쌍을 생성하고 개인 키를 SSM에 등록합니다. 개인 키 파일은 임시 디렉터리에서 다루고 공개 키 PEM은 이후 Terraform 실행에서 재사용합니다.
+
+```bash
+umask 077
+AVATAR_KEY_DIR="$(mktemp -d)"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$AVATAR_KEY_DIR/private.pem"
+openssl pkey -in "$AVATAR_KEY_DIR/private.pem" -pubout -out "$AVATAR_KEY_DIR/public.pem"
+openssl pkcs8 -topk8 -nocrypt -in "$AVATAR_KEY_DIR/private.pem" -outform DER \
+  | openssl base64 -A > "$AVATAR_KEY_DIR/private.b64"
+
+aws ssm put-parameter \
+  --region ap-northeast-2 \
+  --name /team2/dev/avatar/signing-key \
+  --type SecureString \
+  --value "file://$AVATAR_KEY_DIR/private.b64"
+```
+
+SSM 등록 성공을 확인한 후 공개 키를 보관하고 임시 키 파일을 정리합니다. 이미 사용 중인 키 쌍이 있는 경우 해당 공개 키와 SSM 경로를 재사용합니다.
+
+```bash
+cp "$AVATAR_KEY_DIR/public.pem" infra/dev/avatar-public.pem
+rm "$AVATAR_KEY_DIR/private.pem" "$AVATAR_KEY_DIR/private.b64" "$AVATAR_KEY_DIR/public.pem"
+rmdir "$AVATAR_KEY_DIR"
+export TF_VAR_avatar_cloudfront_public_key_pem="$(cat infra/dev/avatar-public.pem)"
+```
+
+`infra/dev/terraform.tfvars`에 다음 설정을 추가하고 버킷 이름을 실제 계정에서 사용할 고유 이름으로 교체합니다.
+
+```hcl
+enable_avatar_uploads        = true
+avatar_bucket_name           = "team2-dev-avatars-REPLACE_ME_ACCOUNT_ID"
+avatar_signing_key_parameter = "/team2/dev/avatar/signing-key"
+```
+
+`terraform plan`을 실행하는 셸에서 공개 키 환경 변수를 제공합니다. 공개 키 PEM은 `terraform.tfvars`의 `avatar_cloudfront_public_key_pem`에 저장해도 됩니다. 브라우저 S3 직접 업로드의 CORS 설정에는 기존 `frontend_origin`을 사용합니다.
+
+Terraform은 비공개 업로드 버킷, CloudFront OAC·공개 키·신뢰 키 그룹·캐시 정책, EC2 실행 역할의 사진 경로 권한을 생성합니다. 서명 개인 키는 SSM에 저장하고 Terraform에는 공개 키와 파라미터 경로를 제공합니다. [CloudFront 원본 접근 제어](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) · [CloudFront 서명 키 설정](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-trusted-signers.html)
+
+AWS 무료 플랜 계정에서 지원하는 일반 CloudFront 배포 기능을 사용합니다. [AWS 무료 플랜 지원 서비스](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html)
+
+#### 기존 EC2에 사진 저장소 추가
+
+이미 운영 중인 개발 환경에 사진 저장소를 추가할 때는 아래 plan으로 사진 관련 리소스와 필요한 의존 리소스만 선택합니다. EC2 ID와 기존 서비스 설정을 유지할 수 있습니다. [Terraform 리소스 대상 지정](https://developer.hashicorp.com/terraform/cli/commands/plan#resource-targeting)
+
+```bash
+terraform -chdir=infra/dev plan -out=tfplan \
+  -target=aws_s3_bucket_policy.avatars \
+  -target=aws_s3_bucket_ownership_controls.avatars \
+  -target=aws_s3_bucket_server_side_encryption_configuration.avatars \
+  -target=aws_s3_bucket_cors_configuration.avatars \
+  -target=aws_iam_role_policy.avatars
+terraform -chdir=infra/dev show tfplan
+```
+
+S3·CloudFront·사진 IAM 권한의 추가 내역을 확인하고 `aws_instance.app`이나 기존 RDS 등의 변경이 없다면 검토한 plan을 적용합니다.
+
+```bash
+terraform -chdir=infra/dev apply tfplan
+rm infra/dev/tfplan
+terraform -chdir=infra/dev output -raw avatar_application_properties
+```
+
+최초 환경 구축 시에는 4단계의 전체 plan·apply를 사용합니다. 사진 관련 리소스 추가를 완료한 이후에는 다음 변경 시 전체 plan으로 인프라 상태를 확인합니다.
+
+#### 기존 EC2에서 앱 설정 연결
+
+Spring Boot는 기존 서비스의 작업 디렉터리(`/var/lib/team2`) 아래 `config/*/`에 위치한 프로필별 외부 설정을 읽습니다. Terraform의 `avatar_application_properties` 출력 전체를 SSM Session Manager로 접속한 기존 EC2의 `/var/lib/team2/config/avatar/application-prod.properties`에 저장합니다. [Spring Boot 외부 설정](https://docs.spring.io/spring-boot/reference/features/external-config.html)
+
+```bash
+sudo install -d -o team2 -g team2 -m 0750 /var/lib/team2/config/avatar
+sudo tee /var/lib/team2/config/avatar/application-prod.properties > /dev/null
+```
+
+`tee` 실행 후 Terraform에서 출력한 설정 전체를 붙여넣고 `Ctrl+D`를 누릅니다. 앱이 읽을 수 있도록 권한을 지정하고 기존 서비스만 재시작합니다.
+
+```bash
+sudo chown root:team2 /var/lib/team2/config/avatar/application-prod.properties
+sudo chmod 0640 /var/lib/team2/config/avatar/application-prod.properties
+sudo systemctl restart team2-server
+curl --fail http://localhost:8080/actuator/health
+```
+
+사진 업로드 인프라를 비활성화하는 환경에서는 `avatar_application_properties` 출력의 `app.member.avatar-uploads.enabled=false`를 같은 파일에 적용해 앱 설정을 맞춥니다.
 
 ## 3. State 버킷 생성·S3 이전
 

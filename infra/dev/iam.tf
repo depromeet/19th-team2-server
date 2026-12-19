@@ -34,6 +34,34 @@ resource "aws_iam_role_policy" "app" {
   })
 }
 
+resource "aws_iam_role_policy" "avatars" {
+  count = var.enable_avatar_uploads ? 1 : 0
+  name  = "team2-dev-avatar-uploads"
+  role  = aws_iam_role.app.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.avatars[0].arn}/avatars/uploads/*"
+      },
+      {
+        Effect    = "Allow"
+        Action    = "s3:ListBucket"
+        Resource  = aws_s3_bucket.avatars[0].arn
+        Condition = { StringLike = { "s3:prefix" = ["avatars/uploads/", "avatars/uploads/*"] } }
+      },
+      {
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:parameter${var.avatar_signing_key_parameter}"
+      }
+    ]
+  })
+}
+
 resource "aws_iam_instance_profile" "app" {
   name = "team2-dev"
   role = aws_iam_role.app.name

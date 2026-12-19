@@ -20,10 +20,22 @@ mock_provider "aws" {
 }
 
 variables {
-  aws_account_id       = "123456789012"
-  artifact_bucket_name = "team2-artifacts-test-123456789012"
-  db_engine_version    = "18.1"
-  db_instance_class    = "db.t4g.micro"
+  aws_account_id                   = "123456789012"
+  artifact_bucket_name             = "team2-artifacts-test-123456789012"
+  db_engine_version                = "18.1"
+  db_instance_class                = "db.t4g.micro"
+  frontend_origin                  = "https://app.test"
+  avatar_cloudfront_public_key_pem = <<-PEM
+    -----BEGIN PUBLIC KEY-----
+    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvZ5RFWDR79Fq/Lu5h42M
+    67r6BJhj++lEksdNGR1FPesok9+nX9GdxRj3MEAZzA/h0u4IZ/+cqyT9qceQJcVV
+    0fpfPKJOu9+QgEJMx6z+SLvg4bgTeIx02QBuLzAbG5XWs+hJCZEE8zPNR1RuSO20
+    n7/qypqc4v9oQ8yCmJe4uHBqDM3jdAo8fYwMMIwaU22WgyiEoKQVgAIfJpXvstbl
+    cA2/Z0eHRBjVQSg/JTvxD1TqrGRjwfZd9dIs5WmA4Yvu7HYFSSDih3xmwFYQJ8RT
+    cBzqpkheyTKVeshpYwsRsWeHGagoEGr4CqGmPnVgPX6lmQ/Vs3sHOfAFXp2A2eU9
+    wQIDAQAB
+    -----END PUBLIC KEY-----
+  PEM
 }
 
 run "private_database_and_no_ssh" {
@@ -51,6 +63,14 @@ run "private_database_and_no_ssh" {
   assert {
     condition     = jsondecode(local.server_config).jvm_max_heap == "384m"
     error_message = "The default maximum heap must remain 384m."
+  }
+  assert {
+    condition     = length(aws_s3_bucket.avatars) == 0 && length(aws_cloudfront_distribution.avatars) == 0 && length(aws_iam_role_policy.avatars) == 0 && local.avatar_environment.AVATAR_UPLOADS_ENABLED == "false"
+    error_message = "Avatar infrastructure must be opt-in and uploads must be disabled by default."
+  }
+  assert {
+    condition     = output.avatar_application_properties == "app.member.avatar-uploads.enabled=false"
+    error_message = "The external configuration must disable uploads when storage is disabled."
   }
 }
 
@@ -106,4 +126,192 @@ run "reject_placeholder_https" {
     enable_https = true
   }
   expect_failures = [aws_instance.app]
+}
+
+run "avatar_storage_only_plan" {
+  command = plan
+  variables {
+    enable_avatar_uploads = true
+    avatar_bucket_name    = "team2-avatars-test-123456789012"
+  }
+  plan_options {
+    target = [
+      aws_s3_bucket_policy.avatars,
+      aws_s3_bucket_ownership_controls.avatars,
+      aws_s3_bucket_server_side_encryption_configuration.avatars,
+      aws_s3_bucket_cors_configuration.avatars,
+      aws_iam_role_policy.avatars,
+    ]
+  }
+  assert {
+    condition     = aws_s3_bucket.avatars[0].bucket == var.avatar_bucket_name && aws_cloudfront_distribution.avatars[0].enabled && aws_iam_role_policy.avatars[0].name == "team2-dev-avatar-uploads"
+    error_message = "The targeted plan must select the avatar storage, distribution and IAM policy."
+  }
+}
+
+run "avatar_uploads_private_storage" {
+  command = apply
+  variables {
+    enable_avatar_uploads = true
+    avatar_bucket_name    = "team2-avatars-test-123456789012"
+  }
+
+  assert {
+    condition     = aws_instance.app.id == run.private_database_and_no_ssh.ec2_instance_id && aws_eip.app.public_ip == run.private_database_and_no_ssh.public_ip
+    error_message = "Enabling avatar storage must preserve the existing EC2 instance and public IP."
+  }
+  assert {
+    condition     = !contains(keys(jsondecode(local.server_config)), "avatar_environment")
+    error_message = "Avatar configuration must remain independent of EC2 user data."
+  }
+  assert {
+    condition = alltrue([
+      !aws_s3_bucket.avatars[0].force_destroy,
+      one(aws_s3_bucket_ownership_controls.avatars[0].rule).object_ownership == "BucketOwnerEnforced",
+      one(one(aws_s3_bucket_server_side_encryption_configuration.avatars[0].rule).apply_server_side_encryption_by_default).sse_algorithm == "AES256",
+    ])
+    error_message = "Avatar objects must be private bucket-owned objects encrypted at rest and protected from forced deletion."
+  }
+  assert {
+    condition = alltrue([
+      aws_s3_bucket_public_access_block.avatars[0].block_public_acls,
+      aws_s3_bucket_public_access_block.avatars[0].ignore_public_acls,
+      aws_s3_bucket_public_access_block.avatars[0].block_public_policy,
+      aws_s3_bucket_public_access_block.avatars[0].restrict_public_buckets,
+    ])
+    error_message = "All S3 public access controls must be enabled for uploaded photos."
+  }
+  assert {
+    condition = alltrue([
+      toset(one(aws_s3_bucket_cors_configuration.avatars[0].cors_rule).allowed_origins) == toset([var.frontend_origin]),
+      toset(one(aws_s3_bucket_cors_configuration.avatars[0].cors_rule).allowed_methods) == toset(["PUT"]),
+      contains(one(aws_s3_bucket_cors_configuration.avatars[0].cors_rule).allowed_headers, "if-none-match"),
+    ])
+    error_message = "Browser direct upload CORS must allow PUT from only the configured frontend origin."
+  }
+  assert {
+    condition = alltrue([
+      jsondecode(aws_s3_bucket_policy.avatars[0].policy).Statement[0].Condition.Bool["aws:SecureTransport"] == "false",
+      jsondecode(aws_s3_bucket_policy.avatars[0].policy).Statement[1].Principal.Service == "cloudfront.amazonaws.com",
+      jsondecode(aws_s3_bucket_policy.avatars[0].policy).Statement[1].Condition.StringEquals["AWS:SourceArn"] == aws_cloudfront_distribution.avatars[0].arn,
+      jsondecode(aws_s3_bucket_policy.avatars[0].policy).Statement[1].Resource == "${aws_s3_bucket.avatars[0].arn}/avatars/uploads/*",
+    ])
+    error_message = "The bucket must deny insecure transport and grant only the avatar distribution access to the upload prefix."
+  }
+  assert {
+    condition = alltrue([
+      aws_cloudfront_origin_access_control.avatars[0].signing_behavior == "always",
+      one(aws_cloudfront_distribution.avatars[0].origin).origin_access_control_id == aws_cloudfront_origin_access_control.avatars[0].id,
+      toset(one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).trusted_key_groups) == toset([aws_cloudfront_key_group.avatars[0].id]),
+      toset(aws_cloudfront_key_group.avatars[0].items) == toset([aws_cloudfront_public_key.avatars[0].id]),
+    ])
+    error_message = "The CloudFront origin and viewer access must both be signed."
+  }
+  assert {
+    condition = alltrue([
+      length(aws_cloudfront_distribution.avatars[0].ordered_cache_behavior) == 0,
+      toset(one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).allowed_methods) == toset(["GET", "HEAD"]),
+      one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).viewer_protocol_policy == "https-only",
+      one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).cache_policy_id == aws_cloudfront_cache_policy.avatars[0].id,
+      one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).response_headers_policy_id == aws_cloudfront_response_headers_policy.avatars[0].id,
+    ])
+    error_message = "Every CDN path must use the signed HTTPS read-only behavior."
+  }
+  assert {
+    condition = alltrue([
+      aws_cloudfront_cache_policy.avatars[0].min_ttl == 0,
+      aws_cloudfront_cache_policy.avatars[0].default_ttl == 0,
+      aws_cloudfront_cache_policy.avatars[0].max_ttl == 900,
+      one(one(aws_cloudfront_cache_policy.avatars[0].parameters_in_cache_key_and_forwarded_to_origin).query_strings_config).query_string_behavior == "none",
+    ])
+    error_message = "The private image cache must use origin headers with a 15-minute limit and exclude query strings."
+  }
+  assert {
+    condition = alltrue([
+      one(one(aws_cloudfront_response_headers_policy.avatars[0].custom_headers_config).items).value == "private, no-store",
+      one(one(aws_cloudfront_response_headers_policy.avatars[0].custom_headers_config).items).override,
+      one(one(aws_cloudfront_response_headers_policy.avatars[0].security_headers_config).content_type_options).override,
+    ])
+    error_message = "The CDN must override client cache headers and enable nosniff."
+  }
+  assert {
+    condition = alltrue([
+      aws_iam_role_policy.avatars[0].role == aws_iam_role.app.id,
+      toset(jsondecode(aws_iam_role_policy.avatars[0].policy).Statement[0].Action) == toset(["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]),
+      jsondecode(aws_iam_role_policy.avatars[0].policy).Statement[0].Resource == "${aws_s3_bucket.avatars[0].arn}/avatars/uploads/*",
+      toset(jsondecode(aws_iam_role_policy.avatars[0].policy).Statement[1].Condition.StringLike["s3:prefix"]) == toset(["avatars/uploads/", "avatars/uploads/*"]),
+    ])
+    error_message = "The EC2 avatar role must be restricted to upload-prefix objects and listings."
+  }
+  assert {
+    condition = alltrue([
+      jsondecode(aws_iam_role_policy.avatars[0].policy).Statement[2].Resource == "arn:aws:ssm:ap-northeast-2:123456789012:parameter/team2/dev/avatar/signing-key",
+      jsondecode(aws_iam_role_policy.avatars[0].policy).Statement[2].Action == "ssm:GetParameter",
+    ])
+    error_message = "The avatar role must reference the exact private key SecureString parameter."
+  }
+  assert {
+    condition = tomap(output.avatar_environment) == tomap({
+      AVATAR_UPLOADS_ENABLED          = "true"
+      AVATAR_AWS_REGION               = var.aws_region
+      AVATAR_UPLOADS_BUCKET           = aws_s3_bucket.avatars[0].id
+      AVATAR_IMAGE_BASE_URL           = "https://${aws_cloudfront_distribution.avatars[0].domain_name}"
+      AVATAR_CLOUDFRONT_PUBLIC_KEY_ID = aws_cloudfront_public_key.avatars[0].id
+      AVATAR_SIGNING_KEY_PARAMETER    = var.avatar_signing_key_parameter
+    })
+    error_message = "The output must expose the avatar storage configuration and the signing parameter name."
+  }
+  assert {
+    condition = output.avatar_application_properties == join("\n", [
+      "app.member.avatar-uploads.enabled=true",
+      "app.member.avatar-uploads.region=${var.aws_region}",
+      "app.member.avatar-uploads.bucket=${aws_s3_bucket.avatars[0].id}",
+      "app.member.avatar-uploads.base-url=https://${aws_cloudfront_distribution.avatars[0].domain_name}",
+      "app.member.avatar-uploads.public-key-id=${aws_cloudfront_public_key.avatars[0].id}",
+      "app.member.avatar-uploads.signing-key-parameter=${var.avatar_signing_key_parameter}",
+    ])
+    error_message = "The Spring Boot external configuration must contain the enabled avatar storage settings."
+  }
+}
+
+
+run "reject_enabled_avatars_without_bucket" {
+  command = plan
+  variables {
+    enable_avatar_uploads = true
+  }
+  expect_failures = [var.avatar_bucket_name]
+}
+
+run "reject_enabled_avatars_without_public_key" {
+  command = plan
+  variables {
+    enable_avatar_uploads            = true
+    avatar_bucket_name               = "team2-avatars-test-123456789012"
+    avatar_cloudfront_public_key_pem = null
+  }
+  expect_failures = [var.avatar_cloudfront_public_key_pem]
+}
+
+run "reject_private_key_as_cloudfront_public_key" {
+  command = plan
+  variables {
+    enable_avatar_uploads            = true
+    avatar_bucket_name               = "team2-avatars-test-123456789012"
+    avatar_cloudfront_public_key_pem = <<-PEM
+      -----BEGIN PRIVATE KEY-----
+      INVALID
+      -----END PRIVATE KEY-----
+    PEM
+  }
+  expect_failures = [var.avatar_cloudfront_public_key_pem]
+}
+
+run "reject_reusing_artifact_bucket_for_avatars" {
+  command = plan
+  variables {
+    enable_avatar_uploads = true
+    avatar_bucket_name    = "team2-artifacts-test-123456789012"
+  }
+  expect_failures = [var.avatar_bucket_name]
 }
