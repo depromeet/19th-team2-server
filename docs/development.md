@@ -54,7 +54,7 @@ TEMP_LOGIN_HASH="$(printf '%s' "$TEMP_LOGIN_CODE" | openssl dgst -sha256 -r | cu
 docker compose exec -T postgres \
   sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 "$@"' sh \
   -v login_alias=tester -v login_hash="$TEMP_LOGIN_HASH" <<'SQL'
-SET TIME ZONE 'Asia/Seoul';
+SET TIME ZONE 'UTC';
 INSERT INTO member_accounts (login_issuer, login_subject, temporary_code_hash, created_at, updated_at)
 VALUES ('temporary', :'login_alias', :'login_hash', LOCALTIMESTAMP, LOCALTIMESTAMP)
 ON CONFLICT (login_issuer, login_subject) DO UPDATE
@@ -78,11 +78,13 @@ SQL
 
 ## 타임존
 
-서버 시각은 `Asia/Seoul` 로 고정합니다. AWS 기본 타임존이 UTC 여도 `LocalDateTime.now()` · 로그 시각이 한국 시간이 되게 하기 위해서입니다.
+서버 기본 타임존은 `UTC`로 고정합니다. `LocalDateTime.now()`와 로그 시각, DB의 생성·수정 시각을 UTC 기준으로 통일합니다.
 
-- `GET /api/v1/me/activity-counts`의 `timeZone`을 생략하면 `Asia/Seoul`을 사용합니다. IANA 시간대를 지정하면 해당 시간대의 오늘을 집계합니다.
+- `GET /api/v1/me/activity-counts`의 `timeZone`을 생략하면 `UTC`를 사용합니다. IANA 시간대를 지정하면 해당 시간대의 오늘을 집계합니다.
+- 프로필 이미지 미참조 업로드 정리 작업은 UTC 기준 매일 18:30(한국 시각 다음 날 03:30)에 실행합니다.
 - 실행: `Team2ServerApplication.kt` 의 `main()` 에서 Spring 을 띄우기 전에 고정합니다.
-- 테스트: 테스트는 `main()` 을 거치지 않아서 `build.gradle.kts` 의 테스트 설정에 `-Duser.timezone=Asia/Seoul` 을 따로 줍니다. 중복처럼 보여도 지우지 않습니다.
+- 테스트: 테스트는 `main()`을 거치지 않으므로 `build.gradle.kts`에서 `-Duser.timezone=UTC`를 지정합니다.
+- 기존 KST 기준으로 기록된 `created_at`·`updated_at` 데이터가 있다면 UTC 전환 시 보정이 필요합니다.
 
 ## 환경 변수
 

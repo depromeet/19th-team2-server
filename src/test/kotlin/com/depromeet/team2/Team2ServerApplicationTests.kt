@@ -23,8 +23,8 @@ class Team2ServerApplicationTests {
     }
 
     @Test
-    fun `기본 타임존은 Asia_Seoul 이다`() {
-        assertEquals(ZoneId.of("Asia/Seoul"), ZoneId.systemDefault())
+    fun `기본 타임존은 UTC이다`() {
+        assertEquals(ZoneId.of("UTC"), ZoneId.systemDefault())
     }
 
     @Test

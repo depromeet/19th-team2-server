@@ -107,6 +107,6 @@ configurations.matching { it.name.startsWith("ktlint") }.configureEach {
 
 tasks.withType<Test> {
     useJUnitPlatform()
-    jvmArgs("-Duser.timezone=Asia/Seoul")
+    jvmArgs("-Duser.timezone=UTC")
     inputs.file("docs/domains.yaml")
 }

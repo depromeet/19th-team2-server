@@ -4,7 +4,7 @@ import com.depromeet.team2.activity.dto.ActivityCountsResponse
 import com.depromeet.team2.activity.dto.AppStopAttempt
 import com.depromeet.team2.activity.dto.MissionAttempt
 import com.depromeet.team2.activity.service.ActivityService
-import com.depromeet.team2.global.config.SEOUL_TIME_ZONE_ID
+import com.depromeet.team2.global.config.UTC_TIME_ZONE_ID
 import com.depromeet.team2.global.payload.ApiResponse
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
@@ -64,7 +64,7 @@ class ActivityController(
     @Operation(summary = "오늘의 미션 완료와 앱 멈추기 성공 횟수 조회")
     fun countToday(
         principal: Principal,
-        @Parameter(description = "집계 시간대의 IANA ID", schema = Schema(defaultValue = SEOUL_TIME_ZONE_ID))
+        @Parameter(description = "집계 시간대의 IANA ID", schema = Schema(defaultValue = UTC_TIME_ZONE_ID))
         @RequestParam(required = false)
         timeZone: String?,
     ): ResponseEntity<ApiResponse<ActivityCountsResponse>> =

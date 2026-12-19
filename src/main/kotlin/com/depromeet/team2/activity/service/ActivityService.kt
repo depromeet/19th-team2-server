@@ -5,7 +5,7 @@ import com.depromeet.team2.activity.dto.AppStopAttempt
 import com.depromeet.team2.activity.dto.MissionAttempt
 import com.depromeet.team2.activity.dto.RecordActivityResult
 import com.depromeet.team2.activity.repository.ActivityRepository
-import com.depromeet.team2.global.config.SEOUL_TIME_ZONE_ID
+import com.depromeet.team2.global.config.UTC_TIME_ZONE_ID
 import com.depromeet.team2.global.exception.InvalidRequestException
 import com.depromeet.team2.member.service.MemberProfileService
 import com.depromeet.team2.mission.service.MissionCatalog
@@ -55,7 +55,7 @@ class ActivityService(
         timeZone: String?,
     ): ActivityCountsResponse {
         profiles.requireProfile(accountId)
-        val zoneId = timeZone ?: SEOUL_TIME_ZONE_ID
+        val zoneId = timeZone ?: UTC_TIME_ZONE_ID
         if (zoneId !in supportedZones) throw InvalidRequestException("timeZone", "IANA 시간대 이름을 입력해야 합니다.")
         val zone = ZoneId.of(zoneId)
         val date = clock.instant().atZone(zone).toLocalDate()

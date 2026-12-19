@@ -246,23 +246,28 @@ class RemainingApiFlowTest {
     @Test
     fun `오늘 집계는 요청 시간대의 자정 또는 성공 여부에 따라 달라진다`() {
         val token = login()
-        val beforeMidnight = "2026-12-15T14:59:59.999999999Z"
-        val atMidnight = "2026-12-15T15:00:00Z"
-        call(POST, MISSION_ATTEMPTS, token, missionAttempt(UUID.randomUUID(), beforeMidnight), 201)
-        call(POST, MISSION_ATTEMPTS, token, missionAttempt(UUID.randomUUID(), atMidnight), 201)
-        call(POST, MISSION_ATTEMPTS, token, missionAttempt(UUID.randomUUID(), atMidnight, false), 201)
-        call(POST, STOP_ATTEMPTS, token, stopAttempt(UUID.randomUUID(), atMidnight, false), 201)
-        call(POST, STOP_ATTEMPTS, token, stopAttempt(UUID.randomUUID(), atMidnight), 201)
-        val seoul = call(GET, COUNTS, token, expected = 200)
+        val beforeUtcMidnight = "2026-12-14T23:59:59.999999999Z"
+        val utcMidnight = "2026-12-15T00:00:00Z"
+        val beforeSeoulMidnight = "2026-12-15T14:59:59.999999999Z"
+        val seoulMidnight = "2026-12-15T15:00:00Z"
+        call(POST, MISSION_ATTEMPTS, token, missionAttempt(UUID.randomUUID(), beforeUtcMidnight), 201)
+        call(POST, MISSION_ATTEMPTS, token, missionAttempt(UUID.randomUUID(), utcMidnight), 201)
+        call(POST, MISSION_ATTEMPTS, token, missionAttempt(UUID.randomUUID(), beforeSeoulMidnight), 201)
+        call(POST, MISSION_ATTEMPTS, token, missionAttempt(UUID.randomUUID(), seoulMidnight), 201)
+        call(POST, MISSION_ATTEMPTS, token, missionAttempt(UUID.randomUUID(), seoulMidnight, false), 201)
+        call(POST, STOP_ATTEMPTS, token, stopAttempt(UUID.randomUUID(), seoulMidnight, false), 201)
+        call(POST, STOP_ATTEMPTS, token, stopAttempt(UUID.randomUUID(), seoulMidnight), 201)
+        val utc = call(GET, COUNTS, token, expected = 200)
+        assertEquals("UTC", utc.path("timeZone").asString())
+        assertEquals(utc, call(GET, "$COUNTS?timeZone=UTC", token, expected = 200))
+        assertEquals("2026-12-15", utc.path("date").asString())
+        assertEquals(3, utc.path("missionCompletedCount").asInt())
+        assertEquals(1, utc.path("appStopSuccessCount").asInt())
+        val seoul = call(GET, "$COUNTS?timeZone=Asia%2FSeoul", token, expected = 200)
         assertEquals("Asia/Seoul", seoul.path("timeZone").asString())
-        assertEquals(seoul, call(GET, "$COUNTS?timeZone=Asia%2FSeoul", token, expected = 200))
         assertEquals("2026-12-16", seoul.path("date").asString())
         assertEquals(1, seoul.path("missionCompletedCount").asInt())
         assertEquals(1, seoul.path("appStopSuccessCount").asInt())
-        val utc = call(GET, "$COUNTS?timeZone=UTC", token, expected = 200)
-        assertEquals("2026-12-15", utc.path("date").asString())
-        assertEquals(2, utc.path("missionCompletedCount").asInt())
-        assertEquals(1, utc.path("appStopSuccessCount").asInt())
 
         for (path in listOf("$COUNTS?timeZone=", "$COUNTS?timeZone=Not%2FAZone")) {
             val invalid = call(GET, path, token, expected = 400)
@@ -481,7 +486,8 @@ class RemainingApiFlowTest {
             .sql(
                 """
                 INSERT INTO member_accounts (login_issuer, login_subject, temporary_code_hash, created_at, updated_at)
-                VALUES ('temporary', :alias, :hash, LOCALTIMESTAMP, LOCALTIMESTAMP)
+                VALUES ('temporary', :alias, :hash, CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
+                        CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
                 """,
             ).param("alias", UUID.randomUUID().toString())
             .param("hash", hash)

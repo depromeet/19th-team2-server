@@ -1,5 +1,6 @@
 package com.depromeet.team2.member.service
 
+import com.depromeet.team2.global.config.UTC_TIME_ZONE_ID
 import com.depromeet.team2.member.config.DefaultAvatarCatalog
 import com.depromeet.team2.member.dto.AvatarAccess
 import com.depromeet.team2.member.dto.AvatarUpload
@@ -88,7 +89,7 @@ class MemberAvatarService(
         )
     }
 
-    @Scheduled(cron = "0 30 3 * * *", zone = "Asia/Seoul")
+    @Scheduled(cron = "0 30 18 * * *", zone = UTC_TIME_ZONE_ID)
     fun deleteUnreferencedUploads() {
         val storage = storageProvider.ifAvailable ?: return
         val cutoff = clock.instant().minus(Duration.ofHours(24))
