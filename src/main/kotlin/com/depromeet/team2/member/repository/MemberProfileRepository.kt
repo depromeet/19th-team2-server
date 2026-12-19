@@ -6,7 +6,7 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.Repository
-import java.time.LocalDateTime
+import java.time.Instant
 
 interface MemberProfileRepository : Repository<MemberProfile, Long> {
     fun existsById(id: Long): Boolean
@@ -14,6 +14,8 @@ interface MemberProfileRepository : Repository<MemberProfile, Long> {
     fun existsByAvatarId(avatarId: String): Boolean
 
     fun findByAccountId(accountId: Long): MemberProfile?
+
+    fun existsByAccountId(accountId: Long): Boolean
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select profile from MemberProfile profile where profile.accountId = :accountId")
@@ -33,6 +35,6 @@ interface MemberProfileRepository : Repository<MemberProfile, Long> {
         hourlyRateKrw: Long,
         nickname: String,
         avatarId: String,
-        now: LocalDateTime,
+        now: Instant,
     ): Int
 }

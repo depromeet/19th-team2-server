@@ -19,6 +19,14 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import java.time.Duration
 import java.time.Instant
 
+/** 토큰 종류 클레임. API 인증은 access, 재발급은 refresh 만 받는다. */
+internal const val TOKEN_TYPE = "type"
+internal const val ACCESS_TOKEN_TYPE = "access"
+internal const val REFRESH_TOKEN_TYPE = "refresh"
+
+/** refresh token 의 로그인 세션 ID 클레임. 재발급해도 같은 값을 잇는다. */
+internal const val SESSION_ID_CLAIM = "sid"
+
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AuthProperties::class)
 class JwtConfiguration(
@@ -54,7 +62,8 @@ class JwtConfiguration(
         OAuth2TokenValidator<Jwt> { jwt ->
             val validSubject =
                 jwt.subject?.let { it.matches(ACCOUNT_ID) && it.toLongOrNull() != null } == true
-            if (validSubject && jwt.expiresAt?.isAfter(Instant.now()) == true) {
+            val accessToken = jwt.getClaimAsString(TOKEN_TYPE) == ACCESS_TOKEN_TYPE
+            if (validSubject && accessToken && jwt.expiresAt?.isAfter(Instant.now()) == true) {
                 OAuth2TokenValidatorResult.success()
             } else {
                 OAuth2TokenValidatorResult.failure(OAuth2Error("invalid_token"))

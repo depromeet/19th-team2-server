@@ -127,6 +127,7 @@ class DispatchTest(unittest.TestCase):
             "APP_DEPLOYMENT_ENV": "dev",
             "AUTH_JWT_SECRET_BASE64": "test-key",
             "AUTH_JWT_ISSUER": "test-issuer",
+            "KAKAO_APP_ID": "1234",
         }
         order = []
         with (

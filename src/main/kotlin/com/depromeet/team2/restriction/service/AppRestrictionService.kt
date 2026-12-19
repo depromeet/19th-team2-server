@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import java.time.DayOfWeek
-import java.time.LocalDateTime
+import java.time.Instant
 
 @Service
 class AppRestrictionService(
@@ -41,7 +41,7 @@ class AppRestrictionService(
                 request.freeUsageWindow?.start,
                 request.freeUsageWindow?.end,
                 request.enabled,
-                LocalDateTime.now(),
+                Instant.now(),
             ) == 1
         val restriction =
             restrictions.findByAccountIdAndClientRequestId(accountId, request.clientRequestId)

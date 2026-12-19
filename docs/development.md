@@ -25,6 +25,7 @@ Docker 가 켜져 있어야 합니다. 처음 한 번 `.env.example` 을 `.env` 
 cp .env.example .env
 export APP_DEPLOYMENT_ENV=dev
 export AUTH_JWT_SECRET_BASE64="$(openssl rand -base64 32)"
+export KAKAO_APP_ID=123456   # 카카오 개발자 콘솔 > 앱 > 앱 ID
 ./gradlew bootRun
 curl localhost:8080/actuator/health   # {"status":"UP"}
 ```
@@ -43,6 +44,16 @@ curl localhost:8080/actuator/health   # {"status":"UP"}
 
 IntelliJ 에서는 Project SDK 를 Eclipse Temurin 25 로 맞춥니다.
 
+## 카카오 로그인
+
+1. 앱이 카카오 SDK 로 로그인해 받은 **카카오** access token 을 `POST /api/v1/auth/login/kakao` 의 `kakaoAccessToken` 으로 보냅니다. 응답으로 받은 우리 서버 토큰을 이후 모든 API 에 씁니다.
+2. 서버는 카카오 [토큰 정보 보기](https://developers.kakao.com/docs/latest/ko/kakaologin/rest-api#get-token-info)(`GET /v1/user/access_token_info`)로 토큰을 확인합니다. 응답의 `app_id` 가 `KAKAO_APP_ID` 와 다르면 거절합니다. 카카오 토큰은 저장하지 않습니다.
+3. `member_accounts('kakao', 카카오 회원번호)` 를 찾고, 처음이면 만듭니다. 응답으로 access token(1시간) · refresh token(30일) · `hasProfile` 을 줍니다.
+4. `hasProfile` 이 `false` 면 앱이 온보딩을 진행하고 `POST /api/v1/me/profile` 로 가입을 마칩니다.
+
+- refresh token 은 로그인 세션(`sid`)마다 현재 토큰 하나를 DB(`refresh_tokens`)에 SHA-256 해시로 저장합니다. `POST /api/v1/auth/reissue` 는 쓴 토큰을 지우고 같은 세션으로 새로 발급하고(교체), `POST /api/v1/auth/logout` 은 그 세션을 통째로 끝냅니다. 같은 세션의 재발급 · 로그아웃은 `pg_advisory_xact_lock` 으로 하나씩 처리합니다.
+- 카카오 호출은 `RestClient` + `@HttpExchange` 인터페이스(`auth/client/KakaoApiClient`)로 합니다. 연결 3초 · 응답 5초 시간 제한이 있고, 카카오 장애 · 시간 초과는 `502 AUTH_KAKAO_UNAVAILABLE` 입니다.
+
 ## 임시 계정 등록
 
 소셜 로그인으로 전환하기 전까지 개발·테스트·운영 환경에서 임시 로그인을 제공합니다. Flyway가 적용된 해당 환경의 DB에 계정을 등록합니다. 로그인 코드는 난수로 만들고 DB에는 SHA-256 해시만 저장합니다. 아래 예시는 로컬 Docker DB에 `tester`를 등록합니다.
@@ -56,7 +67,7 @@ docker compose exec -T postgres \
   -v login_alias=tester -v login_hash="$TEMP_LOGIN_HASH" <<'SQL'
 SET TIME ZONE 'UTC';
 INSERT INTO member_accounts (login_issuer, login_subject, temporary_code_hash, created_at, updated_at)
-VALUES ('temporary', :'login_alias', :'login_hash', LOCALTIMESTAMP, LOCALTIMESTAMP)
+VALUES ('temporary', :'login_alias', :'login_hash', now(), now())
 ON CONFLICT (login_issuer, login_subject) DO UPDATE
 SET temporary_code_hash = EXCLUDED.temporary_code_hash, updated_at = EXCLUDED.updated_at;
 SQL
@@ -78,13 +89,16 @@ SQL
 
 ## 타임존
 
-서버 기본 타임존은 `UTC`로 고정합니다. `LocalDateTime.now()`와 로그 시각, DB의 생성·수정 시각을 UTC 기준으로 통일합니다.
+서버 기본 타임존은 `UTC`로 고정합니다. 로그 시각과 `LocalDate`·`LocalTime` 계산의 기준을 맞추기 위해서입니다.
+
+- 시각(생성 · 수정 · 발생 · 만료)은 `Instant` + `TIMESTAMPTZ` 로 저장합니다. JVM 타임존과 관계없이 같은 순간으로 저장됩니다. `BaseTimeEntity` 의 `createdAt` · `updatedAt` 도 `Instant` 입니다.
+- 새 테이블의 시각 컬럼은 `TIMESTAMPTZ` 로 만들고, 엔티티 · 쿼리에서 `LocalDateTime` 을 쓰지 않습니다.
 
 - `GET /api/v1/me/activity-counts`의 `timeZone`이 생략되거나 빈 값이면 요청 기본값인 `Asia/Seoul`을 사용합니다. IANA 시간대를 지정하면 해당 시간대의 오늘을 집계합니다.
 - 프로필 이미지 미참조 업로드 정리 작업은 UTC 기준 매일 18:30(한국 시각 다음 날 03:30)에 실행합니다.
 - 실행: `Team2ServerApplication.kt` 의 `main()` 에서 Spring 을 띄우기 전에 고정합니다.
 - 테스트: 테스트는 `main()`을 거치지 않으므로 `build.gradle.kts`에서 `-Duser.timezone=UTC`를 지정합니다.
-- 기존 KST 기준으로 기록된 `created_at`·`updated_at` 데이터가 있다면 UTC 전환 시 보정이 필요합니다.
+- 기존 `created_at`·`updated_at`(`TIMESTAMP WITHOUT TIME ZONE`)은 `V7` 이 `TIMESTAMPTZ` 로 바꿉니다. 운영 DB 에는 기존 데이터가 없어 값 보정은 하지 않습니다. 로컬 DB 는 `docker compose down -v` 로 정리한 뒤 실행합니다.
 
 ## 환경 변수
 
@@ -99,6 +113,7 @@ SQL
 | `APP_DEPLOYMENT_ENV` | `dev`·`test`·`prod` 중 하나. Spring 프로필과 별도 | 시작 시 필수 |
 | `AUTH_JWT_SECRET_BASE64` | 32바이트 이상인 서명 키를 Base64로 인코딩한 값. 환경별로 다른 키 사용 | 시작 시 필수 |
 | `AUTH_JWT_ISSUER` | JWT 발급자 | 기본값 `team2-server-${APP_DEPLOYMENT_ENV}` |
+| `KAKAO_APP_ID` | 카카오 개발자 콘솔의 앱 ID(숫자). 로그인한 카카오 토큰이 우리 앱에서 발급됐는지 비교합니다. 비밀값은 아닙니다 | 시작 시 필수 |
 
 ## 프로필 사진 저장소 연결
 

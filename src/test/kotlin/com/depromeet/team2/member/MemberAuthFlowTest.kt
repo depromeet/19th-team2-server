@@ -32,6 +32,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 @SpringBootTest(properties = ["APP_DEPLOYMENT_ENV=prod"])
@@ -174,6 +175,10 @@ class MemberAuthFlowTest {
             jsonPath("$.code") { value("AUTH_UNAUTHENTICATED") }
         }
 
+        // 대조군: 모든 조건을 갖춘 access token 은 인증을 통과한다 (아래 토큰들은 조건 하나씩만 어긋남)
+        val accepted = mvc.get(PROFILE) { header(HttpHeaders.AUTHORIZATION, "Bearer ${signedToken()}") }.andReturn()
+        assertNotEquals(401, accepted.response.status)
+
         val (header, payload, signature) = signedToken().split('.')
         val invalidSignature = (if (signature.startsWith('A')) "B" else "A") + signature.drop(1)
         val invalidTokens =
@@ -183,6 +188,8 @@ class MemberAuthFlowTest {
                 signedToken(issuer = "team2-server-dev"),
                 signedToken(subject = "not-an-account"),
                 signedToken(expiresAt = null),
+                signedToken(type = null),
+                signedToken(type = "refresh"),
             )
         invalidTokens.forEach { token ->
             val response =
@@ -330,6 +337,7 @@ class MemberAuthFlowTest {
         subject: String = "1",
         issuer: String = "team2-server-prod",
         expiresAt: Instant? = Instant.now().plusSeconds(600),
+        type: String? = "access",
     ): String {
         val claims =
             JwtClaimsSet
@@ -337,6 +345,7 @@ class MemberAuthFlowTest {
                 .subject(subject)
                 .issuer(issuer)
         expiresAt?.let(claims::expiresAt)
+        type?.let { claims.claim("type", it) }
         val header = JwsHeader.with(MacAlgorithm.HS256).type("JWT").build()
         return encoder.encode(JwtEncoderParameters.from(header, claims.build())).tokenValue
     }

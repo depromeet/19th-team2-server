@@ -10,6 +10,16 @@ enum class AuthErrorCode(
 ) : ErrorCode {
     AUTH_INVALID_TEMP_CODE(HttpStatus.UNAUTHORIZED, "임시 로그인 코드가 올바르지 않습니다."),
     AUTH_UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "유효한 인증 정보가 필요합니다."),
+    AUTH_KAKAO_INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "카카오 토큰이 유효하지 않습니다."),
+    AUTH_KAKAO_APP_MISMATCH(HttpStatus.UNAUTHORIZED, "우리 앱에서 발급한 카카오 토큰이 아닙니다."),
+    AUTH_KAKAO_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "카카오 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    AUTH_INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "리프레시 토큰이 유효하지 않습니다. 다시 로그인해 주세요."),
 }
 
 object InvalidTemporaryLoginCodeException : CodeException(AuthErrorCode.AUTH_INVALID_TEMP_CODE)
+
+object InvalidRefreshTokenException : CodeException(AuthErrorCode.AUTH_INVALID_REFRESH_TOKEN)
+
+object KakaoInvalidTokenException : CodeException(AuthErrorCode.AUTH_KAKAO_INVALID_TOKEN)
+
+object KakaoAppMismatchException : CodeException(AuthErrorCode.AUTH_KAKAO_APP_MISMATCH)

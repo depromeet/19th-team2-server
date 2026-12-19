@@ -14,5 +14,8 @@ class TestAuthConfiguration {
     fun jwtSigningKeyProperties() =
         DynamicPropertyRegistrar { registry ->
             registry.add("AUTH_JWT_SECRET_BASE64") { secret }
+            registry.add("KAKAO_APP_ID") { TEST_KAKAO_APP_ID }
         }
 }
+
+const val TEST_KAKAO_APP_ID = 1234L
