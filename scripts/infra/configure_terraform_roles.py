@@ -52,7 +52,7 @@ def read_policy(account, state_bucket, bucket_prefix):
         statement(["s3:GetBucketLocation"], state_arn),
         statement(["s3:GetObject"], dev_state),
         statement(["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], f"{dev_state}.tflock"),
-        statement(["s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:GetReplicationConfiguration", "s3:ListBucket"], bucket_arn),
+        statement(["s3:GetBucket*", "s3:GetAccelerateConfiguration", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:GetReplicationConfiguration", "s3:ListBucket"], bucket_arn),
         statement(["ec2:Describe*", "rds:Describe*", "rds:ListTagsForResource"], condition=region_scope),
         statement(["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:ListRoleTags", "iam:ListInstanceProfilesForRole"], role_arns),
         statement(["iam:GetInstanceProfile", "iam:ListInstanceProfileTags"], f"arn:aws:iam::{account}:instance-profile/team2-dev"),
@@ -64,7 +64,7 @@ def read_policy(account, state_bucket, bucket_prefix):
         statement(["ssm:GetParameter"], [f"arn:aws:ssm:{REGION}::parameter/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64", parameters]),
         statement(["ssm:DescribeParameters"], condition=region_scope),
         statement(["ssm:ListTagsForResource"], [parameters, f"arn:aws:ssm:{REGION}:{account}:document/team2-dev-deploy"]),
-        statement(["ssm:DescribeDocument", "ssm:GetDocument", "ssm:ListDocumentVersions"], f"arn:aws:ssm:{REGION}:{account}:document/team2-dev-deploy"),
+        statement(["ssm:DescribeDocument", "ssm:DescribeDocumentPermission", "ssm:GetDocument", "ssm:ListDocumentVersions"], f"arn:aws:ssm:{REGION}:{account}:document/team2-dev-deploy"),
         statement(["cloudfront:Get*", "cloudfront:List*"]),
     )
 
