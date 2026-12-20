@@ -19,6 +19,7 @@ class TestAuthConfiguration {
             registry.add("AUTH_JWT_SECRET_BASE64") { secret }
             registry.add("KAKAO_APP_ID") { TEST_KAKAO_APP_ID }
             registry.add("KAKAO_ADMIN_KEY") { TEST_KAKAO_ADMIN_KEY }
+            registry.add("APPLE_CLIENT_ID") { TEST_APPLE_CLIENT_ID }
             registry.add("APPLE_TEAM_ID") { TEST_APPLE_TEAM_ID }
             registry.add("APPLE_KEY_ID") { TEST_APPLE_KEY_ID }
             registry.add("APPLE_PRIVATE_KEY") { TEST_APPLE_PRIVATE_KEY_PEM }
@@ -33,7 +34,7 @@ const val TEST_APPLE_TEAM_ID = "TEAMID1234"
 
 const val TEST_APPLE_KEY_ID = "KEYID12345"
 
-const val TEST_APPLE_CLIENT_ID = "com.depromeet.team2"
+const val TEST_APPLE_CLIENT_ID = "cloud.pauz.app"
 
 /** client_secret 서명용 (Sign in with Apple .p8 대신) */
 val TEST_APPLE_KEY_PAIR: KeyPair =

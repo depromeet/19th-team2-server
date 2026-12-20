@@ -5,6 +5,7 @@ locals {
     AVATAR_SIGNING_KEY     = var.avatar_signing_key_parameter
     KAKAO_APP_ID           = "/team2/${local.deployment_env}/secrets/KAKAO_APP_ID"
     KAKAO_ADMIN_KEY        = "/team2/${local.deployment_env}/secrets/KAKAO_ADMIN_KEY"
+    APPLE_CLIENT_ID        = "/team2/${local.deployment_env}/secrets/APPLE_CLIENT_ID"
     APPLE_TEAM_ID          = "/team2/${local.deployment_env}/secrets/APPLE_TEAM_ID"
     APPLE_KEY_ID           = "/team2/${local.deployment_env}/secrets/APPLE_KEY_ID"
     APPLE_PRIVATE_KEY      = "/team2/${local.deployment_env}/secrets/APPLE_PRIVATE_KEY"

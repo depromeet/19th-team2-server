@@ -96,6 +96,7 @@ def main():
             "AUTH_JWT_SECRET_BASE64",
             "KAKAO_APP_ID",
             "KAKAO_ADMIN_KEY",
+            "APPLE_CLIENT_ID",
             "APPLE_TEAM_ID",
             "APPLE_KEY_ID",
             "APPLE_PRIVATE_KEY",

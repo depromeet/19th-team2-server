@@ -262,6 +262,7 @@ terraform -chdir=infra/dev output -raw secret_parameter_kms_key_alias
 | `/team2/dev/secrets/AUTH_JWT_SECRET_BASE64` | 32바이트 이상을 Base64로 표현한 JWT 서명 키 | 필수 |
 | `/team2/dev/secrets/KAKAO_APP_ID` | 카카오 앱 ID(숫자) | 필수 |
 | `/team2/dev/secrets/KAKAO_ADMIN_KEY` | 카카오 어드민 키 | 필수 |
+| `/team2/dev/secrets/APPLE_CLIENT_ID` | iOS 앱 번들 ID (예: `cloud.pauz.app`) | 필수 |
 | `/team2/dev/secrets/APPLE_TEAM_ID` | Apple Developer Team ID (10자) | 필수 |
 | `/team2/dev/secrets/APPLE_KEY_ID` | Sign in with Apple 키 ID (10자) | 필수 |
 | `/team2/dev/secrets/APPLE_PRIVATE_KEY` | Sign in with Apple `.p8` 파일 내용 (`file://AuthKey_XXXX.p8`) | 필수 |

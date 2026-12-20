@@ -33,5 +33,5 @@ class ApplePropertiesTest {
         privateKey: String,
         teamId: String = "TEAMID1234",
         keyId: String = "KEYID12345",
-    ) = AppleProperties("com.depromeet.team2", teamId, keyId, privateKey, URI.create("https://appleid.apple.com"))
+    ) = AppleProperties("cloud.pauz.app", teamId, keyId, privateKey, URI.create("https://appleid.apple.com"))
 }
