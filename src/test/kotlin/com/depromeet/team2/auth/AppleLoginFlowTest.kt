@@ -10,6 +10,7 @@ import com.depromeet.team2.auth.client.AppleApiClient
 import com.depromeet.team2.auth.client.AppleIdTokenDecoder
 import com.depromeet.team2.auth.client.AppleTokenResponse
 import com.depromeet.team2.auth.config.AppleProperties
+import com.depromeet.team2.auth.repository.AppleCredentialRepository
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.ECDSAVerifier
@@ -62,6 +63,9 @@ class AppleLoginFlowTest {
     @Autowired
     private lateinit var jdbc: JdbcClient
 
+    @Autowired
+    private lateinit var credentials: AppleCredentialRepository
+
     @BeforeEach
     fun clearCalls() {
         exchanges.clear()
@@ -69,17 +73,18 @@ class AppleLoginFlowTest {
     }
 
     @Test
-    fun `처음 로그인하면 계정을 만들고 Apple refresh token 을 저장하며, 다시 로그인하면 같은 계정에 최신 값으로 바꾼다`() {
+    fun `처음 로그인하면 계정을 만들고 Apple refresh token 을 암호화해 저장하며, 다시 로그인하면 같은 계정에 최신 값으로 바꾼다`() {
         val appleId = newAppleId()
 
-        val first = appleLogin(identityToken(appleId), "code-1").andExpect { status { isOk() } }.result()
+        val first = appleLogin(identityToken(appleId), code("code-1", appleId)).andExpect { status { isOk() } }.result()
         assertFalse(first.path("hasProfile").asBoolean())
         val accountId = accountIdOf(appleId)
-        assertEquals("apple-refresh-code-1", storedRefreshToken(accountId))
+        assertEquals(refreshToken(code("code-1", appleId)), credentials.findRefreshToken(accountId))
+        assertFalse(storedRefreshToken(accountId).contains("apple-refresh"))
 
-        appleLogin(identityToken(appleId), "code-2").andExpect { status { isOk() } }
+        appleLogin(identityToken(appleId), code("code-2", appleId)).andExpect { status { isOk() } }
         assertEquals(accountId, accountIdOf(appleId))
-        assertEquals("apple-refresh-code-2", storedRefreshToken(accountId))
+        assertEquals(refreshToken(code("code-2", appleId)), credentials.findRefreshToken(accountId))
         verifyClientSecret(exchanges.last().clientSecret)
         assertEquals(TEST_APPLE_CLIENT_ID, exchanges.last().clientId)
     }
@@ -120,10 +125,22 @@ class AppleLoginFlowTest {
     }
 
     @Test
+    fun `authorization code 가 identity token 과 다른 사용자 것이면 401 이고 계정과 토큰을 저장하지 않는다`() {
+        val appleId = newAppleId()
+        val other = newAppleId()
+        appleLogin(identityToken(appleId), code("code-x", other)).andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("AUTH_APPLE_INVALID_CODE") }
+        }
+        assertEquals(0, accountCount(appleId))
+        assertEquals(0, accountCount(other))
+    }
+
+    @Test
     fun `탈퇴하면 저장한 Apple refresh token 을 revoke 하고 계정을 지운다`() {
         val appleId = newAppleId()
         val access =
-            appleLogin(identityToken(appleId), "code-w")
+            appleLogin(identityToken(appleId), code("code-w", appleId))
                 .andExpect {
                     status { isOk() }
                 }.result()
@@ -133,7 +150,7 @@ class AppleLoginFlowTest {
 
         mvc.delete("/api/v1/me") { header(HttpHeaders.AUTHORIZATION, "Bearer $access") }.andExpect { status { isOk() } }
 
-        assertEquals(listOf("apple-refresh-code-w"), revokes.map { it.token })
+        assertEquals(listOf(refreshToken(code("code-w", appleId))), revokes.map { it.token })
         assertEquals("refresh_token", revokes.single().tokenTypeHint)
         verifyClientSecret(revokes.single().clientSecret)
         assertEquals(0, accountCount(appleId))
@@ -149,31 +166,24 @@ class AppleLoginFlowTest {
     }
 
     @Test
-    fun `revoke 가 실패하면 탈퇴하지 않고 502, 이미 무효인 토큰(invalid_grant)이면 탈퇴한다`() {
-        val failing = newAppleId()
-        val access =
-            appleLogin(identityToken(failing), REVOKE_DOWN_CODE)
-                .andExpect {
-                    status { isOk() }
-                }.result()
-                .path("accessToken")
-                .asString()
-        mvc.delete("/api/v1/me") { header(HttpHeaders.AUTHORIZATION, "Bearer $access") }.andExpect {
-            status { isBadGateway() }
-            jsonPath("$.code") { value("AUTH_APPLE_REVOKE_FAILED") }
+    fun `revoke 가 실패하거나 이미 무효인 토큰(invalid_grant)이어도 탈퇴한다`() {
+        listOf(REVOKE_DOWN_CODE, REVOKE_INVALID_CODE).forEach { label ->
+            val appleId = newAppleId()
+            val access =
+                appleLogin(identityToken(appleId), code(label, appleId))
+                    .andExpect {
+                        status { isOk() }
+                    }.result()
+                    .path("accessToken")
+                    .asString()
+            mvc
+                .delete(
+                    "/api/v1/me",
+                ) { header(HttpHeaders.AUTHORIZATION, "Bearer $access") }
+                .andExpect { status { isOk() } }
+            assertEquals(0, accountCount(appleId))
         }
-        assertEquals(1, accountCount(failing))
-
-        val revoked = newAppleId()
-        val other =
-            appleLogin(identityToken(revoked), REVOKE_INVALID_CODE)
-                .andExpect {
-                    status { isOk() }
-                }.result()
-                .path("accessToken")
-                .asString()
-        mvc.delete("/api/v1/me") { header(HttpHeaders.AUTHORIZATION, "Bearer $other") }.andExpect { status { isOk() } }
-        assertEquals(0, accountCount(revoked))
+        assertEquals(2, revokes.size)
     }
 
     private fun appleLogin(
@@ -223,6 +233,11 @@ class AppleLoginFlowTest {
             .query(String::class.java)
             .single()
 
+    private fun code(
+        label: String,
+        appleId: String,
+    ) = "$label:$appleId"
+
     private fun newAppleId() = "001234.${UUID.randomUUID().toString().replace("-", "")}.0123"
 
     data class Exchange(
@@ -261,7 +276,7 @@ class AppleLoginFlowTest {
                     return when (code) {
                         EXPIRED_CODE -> throw appleError(HttpStatus.BAD_REQUEST, "invalid_grant")
                         APPLE_DOWN_CODE -> throw ResourceAccessException("Read timed out")
-                        else -> AppleTokenResponse("apple-refresh-$code")
+                        else -> AppleTokenResponse(refreshToken(code), identityToken(code.substringAfter(':')))
                     }
                 }
 
@@ -272,13 +287,9 @@ class AppleLoginFlowTest {
                     tokenTypeHint: String,
                 ) {
                     revokes.add(Revoke(clientSecret, token, tokenTypeHint))
-                    when (token) {
-                        "apple-refresh-$REVOKE_DOWN_CODE" -> throw ResourceAccessException("Read timed out")
-
-                        "apple-refresh-$REVOKE_INVALID_CODE" -> throw appleError(
-                            HttpStatus.BAD_REQUEST,
-                            "invalid_grant",
-                        )
+                    when (token.substringBefore(':')) {
+                        refreshToken(REVOKE_DOWN_CODE) -> throw ResourceAccessException("Read timed out")
+                        refreshToken(REVOKE_INVALID_CODE) -> throw appleError(HttpStatus.BAD_REQUEST, "invalid_grant")
                     }
                 }
             }
@@ -295,6 +306,9 @@ class AppleLoginFlowTest {
         private const val APPLE_DOWN_CODE = "apple-down"
         private const val REVOKE_DOWN_CODE = "revoke-down"
         private const val REVOKE_INVALID_CODE = "revoke-invalid"
+
+        /** 가짜 Apple 은 code 의 ':' 뒤를 Apple 사용자 ID 로 보고 refresh token · id_token 을 만든다. */
+        private fun refreshToken(code: String) = "apple-refresh-$code"
 
         private fun identityToken(
             subject: String,

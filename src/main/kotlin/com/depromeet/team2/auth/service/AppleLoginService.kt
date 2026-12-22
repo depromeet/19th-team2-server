@@ -36,7 +36,7 @@ class AppleLoginService(
     ): SocialLoginResponse {
         val appleId = verify(identityToken)
         // 탈퇴할 때 Apple 토큰을 revoke 하려면 refresh token 이 있어야 한다. authorization code 는 5분 · 1회용이라 지금 바꿔 둔다.
-        val appleRefreshToken = exchange(authorizationCode)
+        val appleRefreshToken = exchange(authorizationCode, appleId)
         val accountId = accounts.findOrCreateAccountId(APPLE_LOGIN_ISSUER, appleId)
         credentials.save(accountId, appleRefreshToken)
         val hasProfile = profiles.exists(accountId)
@@ -52,7 +52,10 @@ class AppleLoginService(
             throw appleUnavailable(e, "Apple 공개키 조회 실패")
         }
 
-    private fun exchange(authorizationCode: String): String {
+    private fun exchange(
+        authorizationCode: String,
+        appleId: String,
+    ): String {
         val response =
             try {
                 apple.token(properties.clientId, clientSecrets.create(), authorizationCode, "authorization_code")
@@ -62,7 +65,12 @@ class AppleLoginService(
             } catch (e: RestClientException) {
                 throw appleUnavailable(e, "Apple 토큰 교환 실패")
             }
-        return response?.refreshToken?.takeIf { it.isNotBlank() }
+        val exchangedAppleId =
+            response?.idToken?.let { runCatching { idTokens.decode(it).subject }.getOrNull() }
+                ?: throw appleUnavailable(null, "Apple 토큰 응답의 id_token 검증 실패")
+        // 다른 사용자의 code 를 받으면 그 사용자의 Apple refresh token 이 이 계정에 저장된다.
+        if (exchangedAppleId != appleId) throw AppleInvalidCodeException
+        return response.refreshToken?.takeIf { it.isNotBlank() }
             ?: throw appleUnavailable(null, "Apple 토큰 응답에 refresh_token 없음")
     }
 

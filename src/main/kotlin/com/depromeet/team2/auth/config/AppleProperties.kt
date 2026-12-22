@@ -6,6 +6,8 @@ import java.security.KeyFactory
 import java.security.interfaces.ECPrivateKey
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 
 @ConfigurationProperties("app.auth.apple")
 class AppleProperties(
@@ -13,9 +15,11 @@ class AppleProperties(
     val teamId: String,
     val keyId: String,
     privateKey: String,
+    tokenEncryptionKey: String,
     val baseUrl: URI,
 ) {
     val signingKey: ECPrivateKey = parsePrivateKey(privateKey)
+    val tokenKey: SecretKey = parseTokenKey(tokenEncryptionKey)
 
     init {
         require(clientId.isNotBlank()) { "APPLE_CLIENT_ID is required" }
@@ -26,6 +30,13 @@ class AppleProperties(
 
     companion object {
         private val APPLE_ID = Regex("[A-Z0-9]{10}")
+        private const val TOKEN_KEY_BYTES = 32
+
+        private fun parseTokenKey(value: String): SecretKey {
+            val key = runCatching { Base64.getDecoder().decode(value.trim()) }.getOrNull()
+            require(key?.size == TOKEN_KEY_BYTES) { "APPLE_TOKEN_ENCRYPTION_KEY must be a Base64 encoded 32-byte key" }
+            return SecretKeySpec(key, "AES")
+        }
 
         private fun parsePrivateKey(value: String): ECPrivateKey {
             val body =

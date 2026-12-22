@@ -31,6 +31,7 @@ app:
       team-id: ${APPLE_TEAM_ID:}
       key-id: ${APPLE_KEY_ID:}
       private-key: ${APPLE_PRIVATE_KEY:}
+      token-encryption-key: ${APPLE_TOKEN_ENCRYPTION_KEY:}
       base-url: https://appleid.apple.com
   member:
     avatar-uploads:

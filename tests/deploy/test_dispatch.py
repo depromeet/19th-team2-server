@@ -180,6 +180,7 @@ class ServerStartTest(unittest.TestCase):
                     "APPLE_TEAM_ID": "/team2/dev/secrets/APPLE_TEAM_ID",
                     "APPLE_KEY_ID": "/team2/dev/secrets/APPLE_KEY_ID",
                     "APPLE_PRIVATE_KEY": "/team2/dev/secrets/APPLE_PRIVATE_KEY",
+                    "APPLE_TOKEN_ENCRYPTION_KEY": "/team2/dev/secrets/APPLE_TOKEN_ENCRYPTION_KEY",
                 },
             }
         ))
@@ -201,7 +202,7 @@ class ServerStartTest(unittest.TestCase):
         ]}))
         self.apple = [
             SimpleNamespace(stdout=json.dumps({"Type": "SecureString", "Value": value}))
-            for value in ("cloud.pauz.app", "TEAMID1234", "KEYID12345", "apple-private-key")
+            for value in ("cloud.pauz.app", "TEAMID1234", "KEYID12345", "apple-private-key", "token-key")
         ]
         self.user = SimpleNamespace(pw_gid=1000, pw_uid=1000)
 
@@ -235,12 +236,12 @@ class ServerStartTest(unittest.TestCase):
             launcher.main()
             self.assertEqual(order, ["groups", "gid", "uid", "exec"])
             self.assertEqual(opened.call_count, 1)
-            self.assertEqual(aws.call_count, 9)
+            self.assertEqual(aws.call_count, 10)
             self.assertEqual(
-                [call.args[0][4] for call in aws.call_args_list[1:8]],
+                [call.args[0][4] for call in aws.call_args_list[1:9]],
                 [
                     self.jwt_parameter,
-                    *(f"/team2/dev/secrets/{name}" for name in ("KAKAO_APP_ID", "KAKAO_ADMIN_KEY", "APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY")),
+                    *(f"/team2/dev/secrets/{name}" for name in ("KAKAO_APP_ID", "KAKAO_ADMIN_KEY", "APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "APPLE_TOKEN_ENCRYPTION_KEY")),
                 ],
             )
             self.assertEqual(aws.call_args_list[0].args[0][:3], ["aws", "secretsmanager", "get-secret-value"])
@@ -261,6 +262,7 @@ class ServerStartTest(unittest.TestCase):
             self.assertEqual(jvm_environment["APPLE_TEAM_ID"], "TEAMID1234")
             self.assertEqual(jvm_environment["APPLE_KEY_ID"], "KEYID12345")
             self.assertEqual(jvm_environment["APPLE_PRIVATE_KEY"], "apple-private-key")
+            self.assertEqual(jvm_environment["APPLE_TOKEN_ENCRYPTION_KEY"], "token-key")
             self.assertEqual(jvm_environment["AVATAR_SIGNING_KEY_PARAMETER"], self.avatar_parameter)
             self.assertEqual(jvm_environment["AVATAR_AWS_REGION"], "ap-northeast-2")
             self.assertEqual(jvm_environment["AUTH_JWT_ISSUER"], environment["AUTH_JWT_ISSUER"])

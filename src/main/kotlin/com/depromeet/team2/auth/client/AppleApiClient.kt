@@ -45,4 +45,6 @@ interface AppleApiClient {
 class AppleTokenResponse(
     @param:JsonProperty("refresh_token")
     val refreshToken: String?,
+    @param:JsonProperty("id_token")
+    val idToken: String?,
 )

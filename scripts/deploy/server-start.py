@@ -100,6 +100,7 @@ def main():
             "APPLE_TEAM_ID",
             "APPLE_KEY_ID",
             "APPLE_PRIVATE_KEY",
+            "APPLE_TOKEN_ENCRYPTION_KEY",
         )
     }
     avatar_configuration = read_avatar_configuration(config["region"], config["deployment_env"])

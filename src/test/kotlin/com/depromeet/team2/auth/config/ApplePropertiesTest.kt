@@ -2,6 +2,7 @@ package com.depromeet.team2.auth.config
 
 import com.depromeet.team2.TEST_APPLE_KEY_PAIR
 import com.depromeet.team2.TEST_APPLE_PRIVATE_KEY_PEM
+import com.depromeet.team2.TEST_APPLE_TOKEN_ENCRYPTION_KEY
 import org.junit.jupiter.api.Test
 import java.net.URI
 import java.util.Base64
@@ -27,11 +28,14 @@ class ApplePropertiesTest {
         assertFailsWith<IllegalArgumentException> { properties("REPLACE_ME") }
         assertFailsWith<IllegalArgumentException> { properties(body, teamId = "REPLACE_ME") }
         assertFailsWith<IllegalArgumentException> { properties(body, keyId = "short") }
+        assertFailsWith<IllegalArgumentException> { properties(body, tokenKey = "") }
+        assertFailsWith<IllegalArgumentException> { properties(body, tokenKey = "c2hvcnQ=") }
     }
 
     private fun properties(
         privateKey: String,
         teamId: String = "TEAMID1234",
         keyId: String = "KEYID12345",
-    ) = AppleProperties("cloud.pauz.app", teamId, keyId, privateKey, URI.create("https://appleid.apple.com"))
+        tokenKey: String = TEST_APPLE_TOKEN_ENCRYPTION_KEY,
+    ) = AppleProperties("cloud.pauz.app", teamId, keyId, privateKey, tokenKey, URI.create("https://appleid.apple.com"))
 }

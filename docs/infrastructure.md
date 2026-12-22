@@ -94,6 +94,7 @@ AWS 배포 환경에서 애플리케이션 비밀값은 기본적으로 Paramete
 | `/team2/dev/secrets/APPLE_TEAM_ID` | Apple Developer Team ID (10자) | 필수 |
 | `/team2/dev/secrets/APPLE_KEY_ID` | Sign in with Apple 키 ID (10자) | 필수 |
 | `/team2/dev/secrets/APPLE_PRIVATE_KEY` | Sign in with Apple `.p8` 파일 내용 (`file://AuthKey_XXXX.p8`) | 필수 |
+| `/team2/dev/secrets/APPLE_TOKEN_ENCRYPTION_KEY` | 저장하는 Apple refresh token 의 AES-256-GCM 암호화 키 (32바이트 Base64, `openssl rand -base64 32`) | 필수 |
 | `/team2/dev/secrets/AVATAR_SIGNING_KEY` | RSA-2048 PKCS#8 DER 개인 키의 Base64 값 | 아바타 업로드 활성화 전 |
 
 기존 사진 서명 키의 경로를 유지하려면 `avatar_signing_key_parameter`에 해당 경로를 지정합니다. IAM 권한, 시작 설정, 사진 저장소 출력에는 같은 경로를 사용합니다.
