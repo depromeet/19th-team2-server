@@ -27,8 +27,9 @@ hotfix/15-token-expire ─┼─▶ develop ─▶ release/v1.0.0 ─▶ main
 
 - `develop` · `main` 대상 PR과 두 브랜치 push에서 앱 build · Terraform 정적 검증 · 배포 스크립트 테스트를 실행합니다.
 - `App CI` · `Terraform and deployment checks`를 필수 검사로 등록합니다.
-- 개발 배포가 활성화된 경우 `develop`의 CI 통과 후 GitHub Actions가 SSM Run Command로 배포합니다. `main`과 PR에서는 개발 배포를 실행하지 않습니다.
-- Terraform의 실제 `plan` · `apply`는 담당자가 로컬에서 검토 후 실행합니다. 앱 배포 역할에는 인프라 변경 권한을 주지 않습니다.
+- 같은 저장소의 `develop` · `main` 대상 PR은 Terraform의 실제 `plan`을 실행합니다. `develop` 병합 후에는 CI를 실행합니다.
+- `main` 병합 후에는 CI 통과 → Terraform plan · apply → SSM Run Command 배포 순서로 실행합니다. Apply 실패 시 배포하지 않습니다.
+- Terraform plan 역할, apply 역할과 앱 배포 역할을 분리합니다. PR에는 리소스 조회와 State 잠금에 필요한 권한만 허용합니다.
 - Terraform·배포 파일의 구조와 설정값의 위치는 [인프라 구성](../infrastructure.md)을 참고합니다.
 
 ## 커밋 · PR 제목

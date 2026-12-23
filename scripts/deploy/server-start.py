@@ -36,6 +36,35 @@ def read_secure_parameter(region, name):
     return value
 
 
+def read_avatar_configuration(region, deployment_env):
+    names = [
+        "AVATAR_UPLOADS_ENABLED",
+        "AVATAR_AWS_REGION",
+        "AVATAR_UPLOADS_BUCKET",
+        "AVATAR_IMAGE_BASE_URL",
+        "AVATAR_CLOUDFRONT_PUBLIC_KEY_ID",
+        "AVATAR_SIGNING_KEY_PARAMETER",
+    ]
+    prefix = f"/team2/{deployment_env}/"
+    result = subprocess.run(
+        ["aws", "ssm", "get-parameters", "--names", *[prefix + name for name in names],
+         "--region", region, "--output", "json", "--no-cli-pager"],
+        check=True, capture_output=True, text=True, timeout=60,
+    )
+    values = {}
+    for parameter in json.loads(result.stdout)["Parameters"]:
+        name = parameter["Name"].removeprefix(prefix)
+        if name not in names or parameter["Type"] != "String" or not parameter["Value"]:
+            raise ValueError("Invalid avatar configuration parameter.")
+        values[name] = parameter["Value"]
+    enabled = values.get("AVATAR_UPLOADS_ENABLED")
+    if enabled == "false":
+        return {"AVATAR_UPLOADS_ENABLED": "false"}
+    if enabled != "true" or set(values) != set(names):
+        raise ValueError("Avatar configuration is incomplete.")
+    return values
+
+
 def main():
     with open("/etc/team2/deploy.json", encoding="utf-8") as source:
         config = json.load(source)
@@ -65,13 +94,7 @@ def main():
         name: read_secure_parameter(config["region"], parameters[name])
         for name in ("AUTH_JWT_SECRET_BASE64", "KAKAO_APP_ID", "KAKAO_ADMIN_KEY")
     }
-    optional_variables = (
-        "AUTH_JWT_ISSUER",
-        "AVATAR_UPLOADS_ENABLED",
-        "AVATAR_UPLOADS_BUCKET",
-        "AVATAR_IMAGE_BASE_URL",
-        "AVATAR_CLOUDFRONT_PUBLIC_KEY_ID",
-    )
+    avatar_configuration = read_avatar_configuration(config["region"], config["deployment_env"])
     environment = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
@@ -84,7 +107,8 @@ def main():
         **application_secrets,
         "AVATAR_AWS_REGION": config["region"],
         "AVATAR_SIGNING_KEY_PARAMETER": parameters["AVATAR_SIGNING_KEY"],
-        **{name: os.environ[name] for name in optional_variables if name in os.environ},
+        **{name: os.environ[name] for name in ("AUTH_JWT_ISSUER",) if name in os.environ},
+        **avatar_configuration,
         "SPRING_APPLICATION_JSON": json.dumps(
             {
                 "server": {"address": "127.0.0.1", "port": 8080},

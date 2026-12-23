@@ -42,10 +42,10 @@ def verify_artifact(directory):
     return jar, digest
 
 
-def is_current_develop(sha):
+def is_current_main(sha):
     repository = os.environ["GITHUB_REPOSITORY"]
     request = Request(
-        f"https://api.github.com/repos/{repository}/git/ref/heads/develop",
+        f"https://api.github.com/repos/{repository}/git/ref/heads/main",
         headers={
             "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
             "Accept": "application/vnd.github+json",
@@ -75,6 +75,29 @@ def wait_for_command(command_id, instance_id, timeout=660):
     raise TimeoutError(f"SSM invocation did not finish within {timeout}s: {command_id}")
 
 
+def send_deployment_command(instance_id, release_key, digest, sha, timeout=300):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            return aws(
+                "ssm", "send-command", "--instance-ids", instance_id,
+                "--document-name", os.environ["DEV_SSM_DOCUMENT_NAME"],
+                "--parameters", json.dumps({
+                    "Operation": ["deploy"],
+                    "ReleaseKey": [release_key],
+                    "ArtifactSha256": [digest],
+                }),
+                "--timeout-seconds", "60",
+                "--comment", f"GitHub Actions {sha}",
+            )["Command"]["CommandId"]
+        except RuntimeError as error:
+            if "InvalidInstanceId" not in str(error) and "TargetNotConnected" not in str(error):
+                raise
+            # A newly replaced EC2 instance may not have registered with SSM yet.
+            time.sleep(5)
+    raise TimeoutError(f"EC2 did not become available to SSM within {timeout}s: {instance_id}")
+
+
 def wait_for_https(base_url, attempts=12):
     for attempt in range(attempts):
         try:
@@ -90,8 +113,8 @@ def wait_for_https(base_url, attempts=12):
 
 def main():
     account = validate(os.environ)
-    if os.environ.get("GITHUB_REF") != "refs/heads/develop":
-        raise ValueError("Deployment is allowed only from develop.")
+    if os.environ.get("GITHUB_REF") != "refs/heads/main":
+        raise ValueError("Deployment is allowed only from main.")
     sha = os.environ["GITHUB_SHA"]
     run = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or not re.fullmatch(r"[0-9]+-[0-9]+", run):
@@ -114,31 +137,14 @@ def main():
         check=True,
         timeout=180,
     )
-    if not is_current_develop(sha):
-        print("Skipped deployment: this commit is no longer the develop head.")
+    # An apply that succeeded in this attempt must finish deploying its own release,
+    # even if another commit was merged while the infrastructure was changing.
+    # A deployment-only rerun still needs to guard against reverting a newer release.
+    if os.environ.get("APPLIED_RELEASE") != f"{sha}/{run}" and not is_current_main(sha):
+        print("Skipped stale deployment retry: this commit is no longer the main head.")
         return
     instance_id = os.environ["DEV_EC2_INSTANCE_ID"]
-    result = aws(
-        "ssm",
-        "send-command",
-        "--instance-ids",
-        instance_id,
-        "--document-name",
-        os.environ["DEV_SSM_DOCUMENT_NAME"],
-        "--parameters",
-        json.dumps(
-            {
-                "Operation": ["deploy"],
-                "ReleaseKey": [key],
-                "ArtifactSha256": [digest],
-            }
-        ),
-        "--timeout-seconds",
-        "60",
-        "--comment",
-        f"GitHub Actions {sha}",
-    )
-    command_id = result["Command"]["CommandId"]
+    command_id = send_deployment_command(instance_id, key, digest, sha)
     print(f"Deploying commit {sha} to {instance_id}; SSM command: {command_id}", flush=True)
     wait_for_command(command_id, instance_id)
     api_url = os.environ.get("DEV_API_URL", "")

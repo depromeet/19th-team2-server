@@ -1,4 +1,4 @@
-name: CI and Dev CD
+name: CI and Main CD
 
 on:
   pull_request:
@@ -9,6 +9,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'team2-main-release' || format('team2-ci-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 jobs:
   app-ci:
@@ -37,7 +41,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
       - name: Package the verified bootJar
-        if: ${{ github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         run: |
           python3 - <<'PY'
           import hashlib
@@ -54,7 +58,7 @@ jobs:
           (target / 'app.jar.sha256').write_text(f'{digest}  app.jar\n')
           PY
       - name: Keep deployment artifact from this CI run
-        if: ${{ github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@v6
         with:
           name: app-${{ github.sha }}
@@ -89,28 +93,106 @@ jobs:
           bash -n scripts/deploy/server-deploy.sh
           python3 -m unittest discover -s tests/deploy -v
 
-  deploy-dev:
-    name: Deploy dev via SSM
+  terraform-infrastructure:
+    name: Terraform Plan and Apply
     needs: [app-ci, terraform-ci]
     if: >-
-      vars.DEV_DEPLOY_ENABLED == 'true' &&
-      github.ref == 'refs/heads/develop' &&
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      aws_region: ${{ steps.deployment.outputs.AWS_REGION }}
+      deploy_role_arn: ${{ steps.deployment.outputs.DEV_DEPLOY_ROLE_ARN }}
+      ec2_instance_id: ${{ steps.deployment.outputs.DEV_EC2_INSTANCE_ID }}
+      artifact_bucket: ${{ steps.deployment.outputs.DEV_ARTIFACT_BUCKET }}
+      ssm_document_name: ${{ steps.deployment.outputs.DEV_SSM_DOCUMENT_NAME }}
+      api_url: ${{ steps.deployment.outputs.DEV_API_URL }}
+      applied_release: ${{ steps.apply.outputs.release }}
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-northeast-2' }}
+      TF_PLAN_ROLE_ARN: ${{ vars.TF_PLAN_ROLE_ARN }}
+      TF_APPLY_ROLE_ARN: ${{ vars.TF_APPLY_ROLE_ARN }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_DEV_TFVARS: ${{ vars.TF_DEV_TFVARS }}
+      TF_IN_AUTOMATION: 'true'
+      AWS_MAX_ATTEMPTS: '3'
+      AWS_RETRY_MODE: standard
+      AWS_PAGER: ''
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read Terraform version
+        id: terraform-version
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ steps.terraform-version.outputs.version }}
+          terraform_wrapper: false
+      - name: Validate and prepare Terraform inputs
+        id: config
+        run: python3 scripts/infra/prepare_ci.py
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ steps.config.outputs.role_arn }}
+          role-session-name: team2-terraform-${{ github.run_id }}
+          allowed-account-ids: ${{ steps.config.outputs.aws_account_id }}
+      - name: Connect to the dev state
+        run: |
+          terraform -chdir=infra/dev init -input=false -lockfile=readonly \
+            -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="key=dev/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+      - name: Terraform plan
+        run: |
+          status=0
+          terraform -chdir=infra/dev plan -input=false -no-color -detailed-exitcode \
+            -lock-timeout=5m -var-file="$RUNNER_TEMP/team2-dev.tfvars.json" \
+            -out="$RUNNER_TEMP/team2.tfplan" || status=$?
+          case "$status" in
+            0|2) ;;
+            *) exit "$status" ;;
+          esac
+      - name: Apply the plan for the current main commit
+        id: apply
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        run: |
+          current_sha=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$current_sha" != "$GITHUB_SHA" ]]; then
+            echo 'The release commit is no longer the main head.' >&2
+            exit 1
+          fi
+          terraform -chdir=infra/dev apply -input=false -no-color -lock-timeout=5m "$RUNNER_TEMP/team2.tfplan"
+          echo "release=$GITHUB_SHA/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Read the deployment configuration from Terraform
+        id: deployment
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        run: terraform -chdir=infra/dev output -json github_variables | python3 scripts/infra/prepare_ci.py --deployment-outputs
+
+  deploy-dev:
+    name: Deploy via SSM
+    needs: [app-ci, terraform-infrastructure]
+    if: >-
+      github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    concurrency:
-      group: team2-dev-deployment
-      cancel-in-progress: false
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
     env:
-      AWS_REGION: ${{ vars.AWS_REGION || 'ap-northeast-2' }}
-      DEV_DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN }}
-      DEV_EC2_INSTANCE_ID: ${{ vars.DEV_EC2_INSTANCE_ID }}
-      DEV_ARTIFACT_BUCKET: ${{ vars.DEV_ARTIFACT_BUCKET }}
-      DEV_SSM_DOCUMENT_NAME: ${{ vars.DEV_SSM_DOCUMENT_NAME }}
-      DEV_API_URL: ${{ vars.DEV_API_URL }}
+      AWS_REGION: ${{ needs.terraform-infrastructure.outputs.aws_region }}
+      DEV_DEPLOY_ROLE_ARN: ${{ needs.terraform-infrastructure.outputs.deploy_role_arn }}
+      DEV_EC2_INSTANCE_ID: ${{ needs.terraform-infrastructure.outputs.ec2_instance_id }}
+      DEV_ARTIFACT_BUCKET: ${{ needs.terraform-infrastructure.outputs.artifact_bucket }}
+      DEV_SSM_DOCUMENT_NAME: ${{ needs.terraform-infrastructure.outputs.ssm_document_name }}
+      DEV_API_URL: ${{ needs.terraform-infrastructure.outputs.api_url }}
+      APPLIED_RELEASE: ${{ needs.terraform-infrastructure.outputs.applied_release }}
       AWS_MAX_ATTEMPTS: '3'
       AWS_RETRY_MODE: standard
       AWS_PAGER: ''
