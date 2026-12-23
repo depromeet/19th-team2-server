@@ -145,6 +145,7 @@ class MemberProfileService(
             hourlyRateKrw = profile.hourlyRateKrw,
             avatarId = profile.avatarId,
             avatarUrl = access.url,
+            createdAt = checkNotNull(profile.createdAt),
             avatarUrlExpiresAt = access.expiresAt,
         )
     }

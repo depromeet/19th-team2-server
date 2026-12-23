@@ -36,6 +36,7 @@ class SwaggerConfigTest {
             jsonPath("$error.isSuccess") { doesNotExist() }
             jsonPath("$profile.timestamp.example") { value("2026-12-16T13:00:46.520Z") }
             jsonPath("$error.timestamp.example") { value("2026-12-16T13:00:46.520Z") }
+            jsonPath("$.components.schemas.MemberProfileResponse.properties.createdAt.format") { value("date-time") }
         }
     }
 
