@@ -24,6 +24,7 @@ import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
@@ -84,6 +85,14 @@ class MemberAuthFlowTest {
         assertTrue(first.path("nickname").asString().matches(Regex("\\S+ \\S+")))
         assertTrue(first.path("avatarId").asString() in setOf("example_avatar", "example_avatar_alt"))
         assertTrue(first.path("avatarUrl").asString().startsWith("https://"))
+        val createdAt = first.path("createdAt").asString()
+        val storedCreatedAt =
+            jdbc
+                .sql("SELECT created_at FROM member_profiles WHERE account_id = :accountId")
+                .param("accountId", first.path("accountId").asLong())
+                .query { row, _ -> row.getObject("created_at", OffsetDateTime::class.java).toInstant() }
+                .single()
+        assertEquals(storedCreatedAt, Instant.parse(createdAt))
 
         val refreshed = login(firstCode)
 
@@ -120,6 +129,7 @@ class MemberAuthFlowTest {
                 jsonPath("$.result.nickname") { value("한가한 토끼") }
                 jsonPath("$.result.hourlyRateKrw") { value(12000) }
                 jsonPath("$.result.avatarId") { value(first.path("avatarId").asString()) }
+                jsonPath("$.result.createdAt") { value(createdAt) }
             }
 
         mvc
@@ -139,6 +149,7 @@ class MemberAuthFlowTest {
             jsonPath("$.result.accountId") { value(first.path("accountId").asLong()) }
             jsonPath("$.result.nickname") { value("한가한 토끼") }
             jsonPath("$.result.hourlyRateKrw") { value(15000) }
+            jsonPath("$.result.createdAt") { value(createdAt) }
             jsonPath(
                 "$.result.avatarUrl",
             ) { value("https://images.example.invalid/avatars/defaults/example_avatar_alt-v1.webp") }
