@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component
 @Component
 class MissionCatalog {
     private val missions =
-        Mission.entries.map { MissionResponse(it.id, it.title, it.description) }.also {
+        Mission.entries.map { MissionResponse(it.id, it.title) }.also {
             require(it.isNotEmpty()) { "At least one mission must be configured" }
         }
 
@@ -19,7 +19,9 @@ class MissionCatalog {
 
     fun listMissions(): List<MissionResponse> = missions
 
+    internal fun isKnown(missionId: String): Boolean = missionId in missionIds
+
     fun requireKnown(missionId: String) {
-        if (missionId !in missionIds) throw UnknownMissionIdException
+        if (!isKnown(missionId)) throw UnknownMissionIdException
     }
 }

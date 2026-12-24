@@ -16,7 +16,7 @@ class MissionSettingsService(
     @Transactional(readOnly = true)
     fun get(accountId: Long): MissionSettingsResponse {
         profiles.requireProfile(accountId)
-        return MissionSettingsResponse(disabledMissions.findIds(accountId))
+        return MissionSettingsResponse(disabledMissions.findIds(accountId).filter(catalog::isKnown))
     }
 
     @Transactional
