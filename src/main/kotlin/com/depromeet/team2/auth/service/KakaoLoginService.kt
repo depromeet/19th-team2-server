@@ -2,7 +2,7 @@ package com.depromeet.team2.auth.service
 
 import com.depromeet.team2.auth.client.KakaoApiClient
 import com.depromeet.team2.auth.config.KakaoProperties
-import com.depromeet.team2.auth.dto.KakaoLoginResponse
+import com.depromeet.team2.auth.dto.SocialLoginResponse
 import com.depromeet.team2.auth.exception.AuthErrorCode
 import com.depromeet.team2.auth.exception.KakaoAppMismatchException
 import com.depromeet.team2.auth.exception.KakaoInvalidTokenException
@@ -24,11 +24,11 @@ class KakaoLoginService(
     private val tokens: AuthTokenService,
     private val mapper: ObjectMapper,
 ) {
-    fun login(kakaoAccessToken: String): KakaoLoginResponse {
+    fun login(kakaoAccessToken: String): SocialLoginResponse {
         val kakaoId = verify(kakaoAccessToken)
         val accountId = accounts.findOrCreateAccountId(KAKAO_LOGIN_ISSUER, kakaoId.toString())
         val hasProfile = profiles.exists(accountId)
-        return KakaoLoginResponse(tokens.issue(accountId), hasProfile)
+        return SocialLoginResponse(tokens.issue(accountId), hasProfile)
     }
 
     private fun verify(kakaoAccessToken: String): Long {

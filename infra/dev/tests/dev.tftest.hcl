@@ -83,10 +83,15 @@ run "private_database_and_no_ssh" {
       aws_db_instance.database.manage_master_user_password &&
       jsondecode(local.server_config).deployment_env == "dev" &&
       jsondecode(local.server_config).secret_parameters == {
-        AUTH_JWT_SECRET_BASE64 = "/team2/dev/secrets/AUTH_JWT_SECRET_BASE64"
-        AVATAR_SIGNING_KEY     = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
-        KAKAO_APP_ID           = "/team2/dev/secrets/KAKAO_APP_ID"
-        KAKAO_ADMIN_KEY        = "/team2/dev/secrets/KAKAO_ADMIN_KEY"
+        AUTH_JWT_SECRET_BASE64     = "/team2/dev/secrets/AUTH_JWT_SECRET_BASE64"
+        AVATAR_SIGNING_KEY         = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
+        KAKAO_APP_ID               = "/team2/dev/secrets/KAKAO_APP_ID"
+        KAKAO_ADMIN_KEY            = "/team2/dev/secrets/KAKAO_ADMIN_KEY"
+        APPLE_CLIENT_ID            = "/team2/dev/secrets/APPLE_CLIENT_ID"
+        APPLE_TEAM_ID              = "/team2/dev/secrets/APPLE_TEAM_ID"
+        APPLE_KEY_ID               = "/team2/dev/secrets/APPLE_KEY_ID"
+        APPLE_PRIVATE_KEY          = "/team2/dev/secrets/APPLE_PRIVATE_KEY"
+        APPLE_TOKEN_ENCRYPTION_KEY = "/team2/dev/secrets/APPLE_TOKEN_ENCRYPTION_KEY"
       }
     )
     error_message = "RDS manages its password and application secrets use environment-specific parameter names."

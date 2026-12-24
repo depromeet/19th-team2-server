@@ -11,7 +11,7 @@ class AuthTokenResponse(
     val refreshTokenExpiresAt: Instant,
 )
 
-class KakaoLoginResponse(
+class SocialLoginResponse(
     val accessToken: String,
     val tokenType: String,
     val accessTokenExpiresAt: Instant,

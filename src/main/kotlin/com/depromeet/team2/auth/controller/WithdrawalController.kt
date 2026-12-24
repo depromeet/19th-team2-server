@@ -18,6 +18,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse as OpenApiResponse
 private const val WITHDRAWAL_DESCRIPTION =
     "계정과 프로필 · 앱 제한 · 미션 설정 · 수행 기록 · 로그인 세션을 모두 지웁니다. " +
         "카카오 계정은 먼저 카카오 연결을 끊고, 끊지 못하면 탈퇴하지 않습니다. " +
+        "Apple 계정은 Apple 토큰을 revoke 하며, revoke 가 실패해도 탈퇴합니다. " +
         "탈퇴 후 앱은 저장한 토큰을 지워야 합니다. 이미 탈퇴한 계정이어도 성공합니다."
 
 @RestController

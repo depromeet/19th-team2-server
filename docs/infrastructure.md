@@ -90,6 +90,11 @@ AWS 배포 환경에서 애플리케이션 비밀값은 기본적으로 Paramete
 | `/team2/dev/secrets/AUTH_JWT_SECRET_BASE64` | 32바이트 이상의 Base64 JWT 서명 키 | 배포 전 필수 |
 | `/team2/dev/secrets/KAKAO_APP_ID` | 카카오 앱 ID(숫자). 비밀값은 아니지만 같은 방식으로 관리 | 배포 전 필수 |
 | `/team2/dev/secrets/KAKAO_ADMIN_KEY` | 카카오 어드민 키. 탈퇴 시 연결 끊기 | 배포 전 필수 |
+| `/team2/dev/secrets/APPLE_CLIENT_ID` | iOS 앱 번들 ID (예: `cloud.pauz.app`) | 필수 |
+| `/team2/dev/secrets/APPLE_TEAM_ID` | Apple Developer Team ID (10자) | 필수 |
+| `/team2/dev/secrets/APPLE_KEY_ID` | Sign in with Apple 키 ID (10자) | 필수 |
+| `/team2/dev/secrets/APPLE_PRIVATE_KEY` | Sign in with Apple `.p8` 파일 내용 (`file://AuthKey_XXXX.p8`) | 필수 |
+| `/team2/dev/secrets/APPLE_TOKEN_ENCRYPTION_KEY` | 저장하는 Apple refresh token 의 AES-256-GCM 암호화 키 (32바이트 Base64, `openssl rand -base64 32`). 다른 값과 달리 한 번 정하면 바꾸지 않습니다. 바꾸면 이미 저장된 토큰을 복호화하지 못해 그 사용자들은 탈퇴 때 Apple revoke 가 건너뛰어집니다. 바꿔야 하면 기존 토큰을 새 키로 다시 암호화한 뒤 교체합니다 | 필수 |
 | `/team2/dev/secrets/AVATAR_SIGNING_KEY` | RSA-2048 PKCS#8 DER 개인 키의 Base64 값 | 아바타 업로드 활성화 전 |
 
 기존 사진 서명 키의 경로를 유지하려면 `avatar_signing_key_parameter`에 해당 경로를 지정합니다. IAM 권한, 시작 설정, 사진 저장소 출력에는 같은 경로를 사용합니다.

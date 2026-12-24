@@ -13,6 +13,9 @@ enum class AuthErrorCode(
     AUTH_KAKAO_INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "카카오 토큰이 유효하지 않습니다."),
     AUTH_KAKAO_APP_MISMATCH(HttpStatus.UNAUTHORIZED, "우리 앱에서 발급한 카카오 토큰이 아닙니다."),
     AUTH_KAKAO_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "카카오 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    AUTH_APPLE_INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "Apple identity token 이 유효하지 않습니다."),
+    AUTH_APPLE_INVALID_CODE(HttpStatus.UNAUTHORIZED, "Apple authorization code 가 만료됐거나 이미 사용됐습니다. 다시 로그인해 주세요."),
+    AUTH_APPLE_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "Apple 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."),
     AUTH_KAKAO_UNLINK_FAILED(HttpStatus.BAD_GATEWAY, "카카오 연결을 끊지 못해 탈퇴하지 못했습니다. 잠시 후 다시 시도해 주세요."),
     AUTH_INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "리프레시 토큰이 유효하지 않습니다. 다시 로그인해 주세요."),
 }
@@ -24,3 +27,7 @@ object InvalidRefreshTokenException : CodeException(AuthErrorCode.AUTH_INVALID_R
 object KakaoInvalidTokenException : CodeException(AuthErrorCode.AUTH_KAKAO_INVALID_TOKEN)
 
 object KakaoAppMismatchException : CodeException(AuthErrorCode.AUTH_KAKAO_APP_MISMATCH)
+
+object AppleInvalidTokenException : CodeException(AuthErrorCode.AUTH_APPLE_INVALID_TOKEN)
+
+object AppleInvalidCodeException : CodeException(AuthErrorCode.AUTH_APPLE_INVALID_CODE)
