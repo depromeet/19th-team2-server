@@ -183,6 +183,8 @@ avatar_signing_key_parameter = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
 
 Terraform은 비공개 업로드 버킷, CloudFront OAC·공개 키·신뢰 키 그룹·캐시 정책, EC2 실행 역할의 사진 경로 권한을 생성합니다. 서명 개인 키는 SSM에 저장하고 Terraform에는 공개 키와 파라미터 경로를 제공합니다. [CloudFront 원본 접근 제어](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) · [CloudFront 서명 키 설정](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-trusted-signers.html)
 
+Terraform은 임시 기본 아바타 이미지를 같은 버킷에 올립니다. CloudFront를 통해 기본 이미지를 서명 없이 HTTPS로 조회할 수 있습니다. 기존 Terraform 실행 역할은 [GitHub Variables 등록·첫 배포](#github-variables-등록첫-배포) 절차의 스크립트로 갱신해 기본 이미지 객체 권한을 반영합니다. 사진 저장소가 비활성화된 환경에서는 기본 이미지를 앱의 정적 파일로 제공합니다. [CloudFront 캐시 동작](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesCacheBehavior.html)
+
 AWS 무료 플랜 계정에서 지원하는 일반 CloudFront 배포 기능을 사용합니다. [AWS 무료 플랜 지원 서비스](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html)
 
 #### 기존 EC2에 사진 저장소 추가

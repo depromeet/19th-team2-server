@@ -305,7 +305,7 @@ class RemainingApiFlowTest {
     fun `단말이 S3로 직접 올린 사진을 검증하고 교체 확정 뒤 기존 사진을 정리한다`() {
         val token = login(createProfile = false)
         val defaults = call(GET, DEFAULT_AVATARS, token, expected = 200)
-        assertEquals("example_avatar", defaults.path(0).path("avatarId").asString())
+        assertEquals("default", defaults.path(0).path("avatarId").asString())
         assertEquals("MEMBER_PROFILE_NOT_FOUND", issueUpload(token, jpeg(), 404).path("code").asString())
         call(POST, PROFILE, token, PROFILE_REQUEST, 201)
         call(POST, AVATAR_UPLOADS, token, """{"contentLength":5242881,"checksumSha256":"${checksum(jpeg())}"}""", 400)
@@ -359,7 +359,8 @@ class RemainingApiFlowTest {
         avatars.deleteUnreferencedUploads()
         assertFalse(orphan in storage.files.keys)
         assertTrue(nextId in storage.files.keys)
-        val default = call(PATCH, PROFILE, token, """{"avatarId":"example_avatar"}""", 200)
+        val default = call(PATCH, PROFILE, token, """{"avatarId":"default"}""", 200)
+        assertEquals(defaults.path(0).path("avatarUrl").asString(), default.path("avatarUrl").asString())
         assertTrue(default.path("avatarUrlExpiresAt").isNull)
         assertFalse(nextId in storage.files.keys)
     }

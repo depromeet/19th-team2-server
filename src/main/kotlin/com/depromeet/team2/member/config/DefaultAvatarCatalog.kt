@@ -11,13 +11,17 @@ import java.net.URI
 class DefaultAvatarCatalog(
     mapper: ObjectMapper,
     @Value("classpath:default-avatars.json") resource: Resource,
+    @Value("\${app.member.default-avatar-base-url}") imageBaseUrl: URI,
 ) {
     private val avatarsById: Map<String, Avatar> =
         resource.inputStream.use { input ->
             val avatars = mapper.readValue(input, object : TypeReference<List<Avatar>>() {})
-            val byId = avatars.associateBy { it.avatarId }
+            val byId =
+                avatars.associate { avatar ->
+                    avatar.avatarId to avatar.copy(avatarUrl = imageBaseUrl.resolve(avatar.avatarUrl))
+                }
             require(byId.size == avatars.size) { "Default avatar IDs must be unique" }
-            avatars.forEach { avatar ->
+            byId.values.forEach { avatar ->
                 require(AVATAR_ID.matches(avatar.avatarId) && !avatar.avatarId.startsWith("upload_")) {
                     "Invalid default avatar ID"
                 }
@@ -33,6 +37,8 @@ class DefaultAvatarCatalog(
         avatarsById.values.filter { it.selectable }.map { it.avatarId }.also {
             require(it.isNotEmpty()) { "At least one default avatar must be selectable" }
         }
+
+    val initialAvatarId: String = selectableIds.first()
 
     fun urlFor(avatarId: String): String {
         val avatar = checkNotNull(avatarsById[avatarId]) { "Stored avatar is missing from the default avatar catalog" }
