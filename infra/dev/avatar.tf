@@ -45,6 +45,16 @@ resource "aws_s3_bucket_cors_configuration" "avatars" {
   }
 }
 
+resource "aws_s3_object" "default_avatar" {
+  count         = var.enable_avatar_uploads ? 1 : 0
+  bucket        = aws_s3_bucket.avatars[0].id
+  key           = local.default_avatar_key
+  source        = "${path.module}/../../src/main/resources/static/${local.default_avatar_key}"
+  source_hash   = filemd5("${path.module}/../../src/main/resources/static/${local.default_avatar_key}")
+  content_type  = "image/webp"
+  cache_control = "public, max-age=86400, immutable"
+}
+
 resource "aws_cloudfront_origin_access_control" "avatars" {
   count                             = var.enable_avatar_uploads ? 1 : 0
   name                              = "team2-dev-avatars"
@@ -131,6 +141,15 @@ resource "aws_cloudfront_distribution" "avatars" {
     trusted_key_groups         = [aws_cloudfront_key_group.avatars[0].id]
   }
 
+  ordered_cache_behavior {
+    path_pattern           = local.default_avatar_key
+    target_origin_id       = "avatar-s3"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+    viewer_protocol_policy = "https-only"
+    cache_policy_id        = aws_cloudfront_cache_policy.avatars[0].id
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"
@@ -162,7 +181,10 @@ resource "aws_s3_bucket_policy" "avatars" {
         Effect    = "Allow"
         Principal = { Service = "cloudfront.amazonaws.com" }
         Action    = "s3:GetObject"
-        Resource  = "${aws_s3_bucket.avatars[0].arn}/avatars/uploads/*"
+        Resource = [
+          "${aws_s3_bucket.avatars[0].arn}/avatars/uploads/*",
+          "${aws_s3_bucket.avatars[0].arn}/${local.default_avatar_key}"
+        ]
         Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.avatars[0].arn } }
       }
     ]
@@ -172,6 +194,8 @@ resource "aws_s3_bucket_policy" "avatars" {
 }
 
 locals {
+  default_avatar_key = "avatars/defaults/default-v1.webp"
+
   avatar_environment = var.enable_avatar_uploads ? {
     AVATAR_UPLOADS_ENABLED          = "true"
     AVATAR_AWS_REGION               = var.aws_region

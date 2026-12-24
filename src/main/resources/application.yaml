@@ -34,6 +34,7 @@ app:
       token-encryption-key: ${APPLE_TOKEN_ENCRYPTION_KEY:}
       base-url: https://appleid.apple.com
   member:
+    default-avatar-base-url: ${AVATAR_IMAGE_BASE_URL:https://api.pauz.cloud}
     avatar-uploads:
       enabled: ${AVATAR_UPLOADS_ENABLED:false}
       region: ${AVATAR_AWS_REGION:}

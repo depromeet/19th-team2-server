@@ -187,12 +187,17 @@ run "avatar_storage_only_plan" {
       aws_s3_bucket_ownership_controls.avatars,
       aws_s3_bucket_server_side_encryption_configuration.avatars,
       aws_s3_bucket_cors_configuration.avatars,
+      aws_s3_object.default_avatar,
       aws_iam_role_policy.avatars,
     ]
   }
   assert {
     condition     = aws_s3_bucket.avatars[0].bucket == var.avatar_bucket_name && aws_cloudfront_distribution.avatars[0].enabled && aws_iam_role_policy.avatars[0].name == "team2-dev-avatar-uploads"
     error_message = "The targeted plan must select the avatar storage, distribution and IAM policy."
+  }
+  assert {
+    condition     = aws_s3_object.default_avatar[0].key == "avatars/defaults/default-v1.webp"
+    error_message = "The storage plan must include the default avatar upload."
   }
 }
 
@@ -248,9 +253,12 @@ run "avatar_uploads_private_storage" {
       jsondecode(aws_s3_bucket_policy.avatars[0].policy).Statement[0].Condition.Bool["aws:SecureTransport"] == "false",
       jsondecode(aws_s3_bucket_policy.avatars[0].policy).Statement[1].Principal.Service == "cloudfront.amazonaws.com",
       jsondecode(aws_s3_bucket_policy.avatars[0].policy).Statement[1].Condition.StringEquals["AWS:SourceArn"] == aws_cloudfront_distribution.avatars[0].arn,
-      jsondecode(aws_s3_bucket_policy.avatars[0].policy).Statement[1].Resource == "${aws_s3_bucket.avatars[0].arn}/avatars/uploads/*",
+      toset(jsondecode(aws_s3_bucket_policy.avatars[0].policy).Statement[1].Resource) == toset([
+        "${aws_s3_bucket.avatars[0].arn}/avatars/uploads/*",
+        "${aws_s3_bucket.avatars[0].arn}/avatars/defaults/default-v1.webp",
+      ]),
     ])
-    error_message = "The bucket must deny insecure transport and grant only the avatar distribution access to the upload prefix."
+    error_message = "The bucket must deny insecure transport and restrict CloudFront access to avatar objects."
   }
   assert {
     condition = alltrue([
@@ -259,17 +267,28 @@ run "avatar_uploads_private_storage" {
       toset(one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).trusted_key_groups) == toset([aws_cloudfront_key_group.avatars[0].id]),
       toset(aws_cloudfront_key_group.avatars[0].items) == toset([aws_cloudfront_public_key.avatars[0].id]),
     ])
-    error_message = "The CloudFront origin and viewer access must both be signed."
+    error_message = "CloudFront must sign origin requests and require signed viewer URLs for uploaded photos."
   }
   assert {
     condition = alltrue([
-      length(aws_cloudfront_distribution.avatars[0].ordered_cache_behavior) == 0,
+      one(aws_cloudfront_distribution.avatars[0].ordered_cache_behavior).path_pattern == aws_s3_object.default_avatar[0].key,
+      length(coalesce(one(aws_cloudfront_distribution.avatars[0].ordered_cache_behavior).trusted_key_groups, toset([]))) == 0,
+      toset(one(aws_cloudfront_distribution.avatars[0].ordered_cache_behavior).allowed_methods) == toset(["GET", "HEAD"]),
+      one(aws_cloudfront_distribution.avatars[0].ordered_cache_behavior).viewer_protocol_policy == "https-only",
+      aws_s3_object.default_avatar[0].bucket == aws_s3_bucket.avatars[0].id,
+      aws_s3_object.default_avatar[0].key == "avatars/defaults/default-v1.webp",
+      aws_s3_object.default_avatar[0].content_type == "image/webp",
+    ])
+    error_message = "The default WebP must be uploaded to S3 and available by unsigned HTTPS GET and HEAD through CloudFront."
+  }
+  assert {
+    condition = alltrue([
       toset(one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).allowed_methods) == toset(["GET", "HEAD"]),
       one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).viewer_protocol_policy == "https-only",
       one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).cache_policy_id == aws_cloudfront_cache_policy.avatars[0].id,
       one(aws_cloudfront_distribution.avatars[0].default_cache_behavior).response_headers_policy_id == aws_cloudfront_response_headers_policy.avatars[0].id,
     ])
-    error_message = "Every CDN path must use the signed HTTPS read-only behavior."
+    error_message = "Uploaded photos must use the signed HTTPS read-only behavior."
   }
   assert {
     condition = alltrue([

@@ -83,8 +83,13 @@ class MemberAuthFlowTest {
                 .response.contentAsString
         val first = mapper.readTree(created).path("result")
         assertTrue(first.path("nickname").asString().matches(Regex("\\S+ \\S+")))
-        assertTrue(first.path("avatarId").asString() in setOf("example_avatar", "example_avatar_alt"))
+        assertEquals("default", first.path("avatarId").asString())
         assertTrue(first.path("avatarUrl").asString().startsWith("https://"))
+        assertTrue(first.path("avatarUrl").asString().endsWith("/avatars/defaults/default-v1.webp"))
+        mvc.get("/avatars/defaults/default-v1.webp").andExpect {
+            status { isOk() }
+            content { contentType("image/webp") }
+        }
         val createdAt = first.path("createdAt").asString()
         val storedCreatedAt =
             jdbc
@@ -136,11 +141,11 @@ class MemberAuthFlowTest {
             .patch(PROFILE) {
                 header(HttpHeaders.AUTHORIZATION, headers)
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"hourlyRateKrw":15000,"avatarId":"example_avatar_alt"}"""
+                content = """{"hourlyRateKrw":15000,"avatarId":"default"}"""
             }.andExpect {
                 status { isOk() }
                 jsonPath("$.result.hourlyRateKrw") { value(15000) }
-                jsonPath("$.result.avatarId") { value("example_avatar_alt") }
+                jsonPath("$.result.avatarId") { value("default") }
                 jsonPath("$.result.nickname") { value("한가한 토끼") }
             }
 
@@ -150,15 +155,23 @@ class MemberAuthFlowTest {
             jsonPath("$.result.nickname") { value("한가한 토끼") }
             jsonPath("$.result.hourlyRateKrw") { value(15000) }
             jsonPath("$.result.createdAt") { value(createdAt) }
-            jsonPath(
-                "$.result.avatarUrl",
-            ) { value("https://images.example.invalid/avatars/defaults/example_avatar_alt-v1.webp") }
+            jsonPath("$.result.avatarUrl") { value(first.path("avatarUrl").asString()) }
         }
 
         val other = login(secondCode)
         mvc.get(PROFILE) { header(HttpHeaders.AUTHORIZATION, "Bearer $other") }.andExpect {
             status { isNotFound() }
         }
+        mvc
+            .post(PROFILE) {
+                header(HttpHeaders.AUTHORIZATION, "Bearer $other")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"hourlyRateKrw":12000}"""
+            }.andExpect {
+                status { isCreated() }
+                jsonPath("$.result.avatarId") { value("default") }
+                jsonPath("$.result.avatarUrl") { value(first.path("avatarUrl").asString()) }
+            }
 
         val newCode = UUID.randomUUID().toString()
         saveTemporaryAccount("first", newCode)
