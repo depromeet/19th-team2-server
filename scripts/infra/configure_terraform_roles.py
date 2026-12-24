@@ -12,6 +12,7 @@ import tempfile
 REGION = "ap-northeast-2"
 SUBJECT = "repo:depromeet@18240792/19th-team2-server@1453943813"
 TAG = {"Project": "team2", "Environment": "dev", "ManagedBy": "AWSCLI", "Purpose": "TerraformCI"}
+DEFAULT_AVATAR_KEY = "avatars/defaults/default-v1.webp"
 
 
 def statement(actions, resources="*", condition=None):
@@ -53,6 +54,7 @@ def read_policy(account, state_bucket, bucket_prefix):
         statement(["s3:GetObject"], dev_state),
         statement(["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], f"{dev_state}.tflock"),
         statement(["s3:GetBucket*", "s3:GetAccelerateConfiguration", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:GetReplicationConfiguration", "s3:ListBucket"], bucket_arn),
+        statement(["s3:GetObject", "s3:GetObjectTagging"], f"{bucket_arn}/{DEFAULT_AVATAR_KEY}", {"StringEquals": {"s3:ResourceAccount": account}}),
         statement(["ec2:Describe*", "rds:Describe*", "rds:ListTagsForResource"], condition=region_scope),
         statement(["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:ListRoleTags", "iam:ListInstanceProfilesForRole"], role_arns),
         statement(["iam:GetInstanceProfile", "iam:ListInstanceProfileTags"], f"arn:aws:iam::{account}:instance-profile/team2-dev"),
@@ -87,6 +89,7 @@ def write_policy(account, state_bucket, bucket_prefix):
             "s3:DeleteBucket", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutBucketPublicAccessBlock",
             "s3:PutBucketPolicy", "s3:DeleteBucketPolicy", "s3:PutBucketTagging", "s3:PutBucketCORS", "s3:PutBucketOwnershipControls",
         ], bucket_arn, {"StringEquals": {"s3:ResourceAccount": account}}),
+        statement(["s3:PutObject", "s3:DeleteObject", "s3:PutObjectTagging", "s3:DeleteObjectTagging"], f"{bucket_arn}/{DEFAULT_AVATAR_KEY}", {"StringEquals": {"s3:ResourceAccount": account}}),
         statement([
             "ec2:CreateVpc", "ec2:DeleteVpc", "ec2:ModifyVpcAttribute", "ec2:CreateSubnet", "ec2:DeleteSubnet", "ec2:ModifySubnetAttribute",
             "ec2:CreateInternetGateway", "ec2:AttachInternetGateway", "ec2:DetachInternetGateway", "ec2:DeleteInternetGateway",

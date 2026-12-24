@@ -87,7 +87,7 @@ SQL
   - `springdoc.swagger-ui`: Swagger UI 정렬 옵션
   - `app.cors.allowed-origins`: 허용할 프론트 origin 목록. 공개되는 값이라 yaml 에 바로 적습니다
 - `src/main/resources/application-prod.yaml`: 운영(RDS) 접속 정보를 환경 변수로 받습니다. `SPRING_PROFILES_ACTIVE=prod` 로 실행합니다.
-- `src/main/resources/default-avatars.json`: 기본 이미지의 `avatarId`와 공개 HTTPS 주소인 `avatarUrl`을 함께 관리합니다. `selectable: false`로 지정하면 새 배정과 선택에서 제외되고 기존 프로필에서는 계속 조회됩니다. 이 경우 JSON 항목과 이미지 파일을 함께 보관합니다. 목록 변경은 다음 서버 배포에 반영됩니다.
+- `src/main/resources/default-avatars.json`: 기본 이미지의 `avatarId`와 `avatarUrl`을 관리합니다. 목록에서 선택 가능한 첫 이미지를 새 프로필에 배정합니다. `selectable: false` 항목은 기존 프로필에서 계속 조회됩니다. 이미지 경로는 `app.member.default-avatar-base-url`을 기준으로 공개 HTTPS 주소로 변환합니다. 이 설정은 `AVATAR_IMAGE_BASE_URL`이 있으면 해당 주소를 사용하고, 기본값은 `https://api.pauz.cloud`입니다.
 - `mission/entity/Mission.kt`: enum으로 공통 미션의 `id`·`title`·`description`을 관리합니다. 로그인한 앱은 프로필 생성 전에도 `GET /api/v1/missions`에서 enum 선언 순서대로 전체 목록을 조회할 수 있습니다. 프로필 생성 후에는 `GET /api/v1/me/mission-settings`의 `disabledMissionIds`로 각 미션의 상태를 표시합니다. 서버는 같은 카탈로그로 설정 변경과 신규 수행 기록의 ID를 검증합니다. API의 `missionId`와 DB에는 enum의 `id`를 사용하므로 배포한 미션의 ID는 유지합니다. 목록 변경은 다음 서버 배포에 반영됩니다.
 
 ## 타임존

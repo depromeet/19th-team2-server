@@ -59,7 +59,7 @@ class MemberProfileService(
                 accountId,
                 request.hourlyRateKrw,
                 "${adjectives.random()} ${nouns.random()}",
-                avatars.selectableIds.random(),
+                avatars.initialAvatarId,
                 Instant.now(),
             ) == 1
         val profile = checkNotNull(profiles.findByAccountId(accountId))
