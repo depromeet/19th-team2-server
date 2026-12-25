@@ -140,23 +140,28 @@ class RemainingApiFlowTest {
         val token = login(createProfile = false)
         val catalog = call(GET, MISSION_CATALOG, token, expected = 200)
         val entries = catalog.values()
-        assertEquals(listOf("example_focus", "example_breathe"), entries.map { it.path("missionId").asString() })
-        for (entry in entries) {
-            assertTrue(entry.path("title").asString().isNotBlank())
-            assertTrue(entry.path("description").asString().isNotBlank())
-        }
+        val missionIds = entries.map { it.path("missionId").asString() }
+        assertEquals(listOf("singing", "cat", "pop", "tree"), missionIds)
+        assertEquals(
+            listOf("싱잉볼 두드리기", "고양이 쓰다듬기", "뽁뽁이 터트리기", "트리 꾸미기"),
+            entries.map { it.path("title").asString() },
+        )
+        assertFalse(entries.any { it.has("description") })
 
-        call(POST, PROFILE, token, PROFILE_REQUEST, 201)
+        val profile = call(POST, PROFILE, token, PROFILE_REQUEST, 201)
+        jdbc
+            .sql("INSERT INTO disabled_missions (account_id, mission_id) VALUES (:accountId, 'example_focus')")
+            .param("accountId", profile.path("accountId").asLong())
+            .update()
         assertEquals(0, call(GET, MISSIONS, token, expected = 200).path("disabledMissionIds").size())
-        val focus = "$MISSIONS/example_focus"
-        val breathe = "$MISSIONS/example_breathe"
-        repeat(2) {
-            val updated = call(PUT, focus, token, """{"enabled":false}""", 200)
+        val singing = "$MISSIONS/singing"
+        for (id in missionIds) {
+            val updated = call(PUT, "$MISSIONS/$id", token, """{"enabled":false}""", 200)
             assertFalse(updated.path("enabled").asBoolean())
         }
-        call(PUT, breathe, token, """{"enabled":false}""", 200)
+        call(PUT, singing, token, """{"enabled":false}""", 200)
         val disabled = call(GET, MISSIONS, token, expected = 200).path("disabledMissionIds")
-        assertEquals(listOf("example_breathe", "example_focus"), disabled.values().map { it.asString() })
+        assertEquals(missionIds.sorted(), disabled.values().map { it.asString() })
         assertEquals(catalog, call(GET, MISSION_CATALOG, token, expected = 200))
         assertEquals(
             "MISSION_UNKNOWN_ID",
@@ -164,11 +169,11 @@ class RemainingApiFlowTest {
                 .path("code")
                 .asString(),
         )
-        call(PUT, focus, token, """{"enabled":"true"}""", 400)
-        call(PUT, focus, token, "{}", 400)
-        call(PUT, focus, token, """{"enabled":true}""", 200)
+        call(PUT, singing, token, """{"enabled":"true"}""", 400)
+        call(PUT, singing, token, "{}", 400)
+        call(PUT, singing, token, """{"enabled":true}""", 200)
         assertEquals(
-            listOf("example_breathe"),
+            listOf("cat", "pop", "tree"),
             call(GET, MISSIONS, token, expected = 200)
                 .path("disabledMissionIds")
                 .values()
@@ -204,7 +209,7 @@ class RemainingApiFlowTest {
             Triple(PATCH, "$RESTRICTIONS/1", """{"enabled":false}"""),
             Triple(DELETE, "$RESTRICTIONS/1", null),
             Triple(GET, MISSIONS, null),
-            Triple(PUT, "$MISSIONS/example_focus", """{"enabled":false}"""),
+            Triple(PUT, "$MISSIONS/singing", """{"enabled":false}"""),
             Triple(POST, MISSION_ATTEMPTS, missionAttempt(attemptId)),
             Triple(POST, STOP_ATTEMPTS, stopAttempt(attemptId)),
             Triple(GET, "$COUNTS?timeZone=Asia%2FSeoul", null),
@@ -294,7 +299,7 @@ class RemainingApiFlowTest {
         }
         call(POST, STOP_ATTEMPTS, token, stopAttempt(UUID.randomUUID(), "2026-12-14T15:02:00Z"), 201)
         call(POST, STOP_ATTEMPTS, token, stopAttempt(UUID.randomUUID(), "2026-12-15T15:07:00Z"), 201)
-        val unknownMission = missionAttempt(UUID.randomUUID()).replace("example_focus", "unknown")
+        val unknownMission = missionAttempt(UUID.randomUUID(), missionId = "unknown")
         assertEquals(
             "MISSION_UNKNOWN_ID",
             call(POST, MISSION_ATTEMPTS, token, unknownMission, 400).path("code").asString(),
@@ -538,7 +543,8 @@ class RemainingApiFlowTest {
         id: UUID,
         time: String = NOW.toString(),
         completed: Boolean = true,
-    ) = """{"attemptId":"$id","missionId":"example_focus","completed":$completed,"occurredAt":"$time"}"""
+        missionId: String = "singing",
+    ) = """{"attemptId":"$id","missionId":"$missionId","completed":$completed,"occurredAt":"$time"}"""
 
     private fun stopAttempt(
         id: UUID,

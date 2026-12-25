@@ -3,15 +3,16 @@ package com.depromeet.team2.mission.entity
 enum class Mission(
     val id: String,
     val title: String,
-    val description: String,
 ) {
-    EXAMPLE_FOCUS("example_focus", "집중하기", "잠시 집중하는 미션"),
-    EXAMPLE_BREATHE("example_breathe", "숨쉬기", "천천히 숨을 고르는 미션"),
+    SINGING("singing", "싱잉볼 두드리기"),
+    CAT("cat", "고양이 쓰다듬기"),
+    POP("pop", "뽁뽁이 터트리기"),
+    TREE("tree", "트리 꾸미기"),
     ;
 
     init {
-        require(id.isNotBlank() && title.isNotBlank() && description.isNotBlank()) {
-            "Mission IDs, titles, and descriptions must be non-blank"
+        require(id.isNotBlank() && title.isNotBlank()) {
+            "Mission IDs and titles must be non-blank"
         }
     }
 }
