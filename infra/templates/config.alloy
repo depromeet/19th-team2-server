@@ -1,0 +1,67 @@
+// GRAFANA_CLOUD_* 값은 시작 스크립트가 Parameter Store 에서 읽어 넘긴다.
+
+prometheus.scrape "app" {
+	job_name     = "pauz"
+	targets      = [{__address__ = "127.0.0.1:9100", instance = constants.hostname}]
+	metrics_path = "/actuator/prometheus"
+	// Grafana Cloud free 는 시계열당 분당 1개 샘플 기준이다.
+	scrape_interval = "60s"
+	forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+	endpoint {
+		url = sys.env("GRAFANA_CLOUD_PROMETHEUS_URL")
+
+		basic_auth {
+			username = sys.env("GRAFANA_CLOUD_PROMETHEUS_USER")
+			password = sys.env("GRAFANA_CLOUD_TOKEN")
+		}
+	}
+}
+
+loki.source.journal "app" {
+	matches    = "_SYSTEMD_UNIT=team2-server.service"
+	labels     = {job = "pauz", env = sys.env("DEPLOYMENT_ENV")}
+	max_age    = "12h"
+	forward_to = [loki.write.grafana_cloud.receiver]
+}
+
+loki.write "grafana_cloud" {
+	endpoint {
+		url = sys.env("GRAFANA_CLOUD_LOKI_URL")
+
+		basic_auth {
+			username = sys.env("GRAFANA_CLOUD_LOKI_USER")
+			password = sys.env("GRAFANA_CLOUD_TOKEN")
+		}
+	}
+}
+
+otelcol.receiver.otlp "app" {
+	http {
+		endpoint = "127.0.0.1:4318"
+	}
+
+	output {
+		traces = [otelcol.processor.batch.app.input]
+	}
+}
+
+otelcol.processor.batch "app" {
+	output {
+		traces = [otelcol.exporter.otlphttp.grafana_cloud.input]
+	}
+}
+
+otelcol.auth.basic "grafana_cloud" {
+	username = sys.env("GRAFANA_CLOUD_OTLP_USER")
+	password = sys.env("GRAFANA_CLOUD_TOKEN")
+}
+
+otelcol.exporter.otlphttp "grafana_cloud" {
+	client {
+		endpoint = sys.env("GRAFANA_CLOUD_OTLP_URL")
+		auth     = otelcol.auth.basic.grafana_cloud.handler
+	}
+}

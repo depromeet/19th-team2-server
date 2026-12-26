@@ -27,3 +27,9 @@ frontend_origin = "https://app.example.com"
 
 # 이미 GitHub OIDC provider가 있는 계정은 실제 ARN을 입력합니다.
 # existing_github_oidc_provider_arn = "arn:aws:iam::REPLACE_ME_AWS_ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
+
+# 1GB 스왑 파일. 0이면 만들지 않습니다.
+swap_size_mib = 1024
+
+# Grafana Cloud 주소 · 사용자 ID · 토큰을 Parameter Store에 등록한 뒤 true로 바꿉니다. docs/monitoring.md 참고.
+enable_monitoring = false
