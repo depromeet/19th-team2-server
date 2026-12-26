@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Create or replace the Grafana alert rule groups defined in monitoring/grafana/alert-rules.json.
+
+Uses the Grafana alerting provisioning API, so rules applied here are read-only in the Grafana UI.
+Change the JSON file and run this script again instead of editing rules in the UI.
+
+  GRAFANA_URL=https://<stack>.grafana.net GRAFANA_TOKEN=<service account token> \\
+    python3 scripts/monitoring/apply_grafana_alerts.py [--dry-run]
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+RULES_FILE = Path(__file__).resolve().parents[2] / "monitoring" / "grafana" / "alert-rules.json"
+DATASOURCES = {
+    "prometheus": os.environ.get("GRAFANA_PROMETHEUS_UID", "grafanacloud-prom"),
+    "loki": os.environ.get("GRAFANA_LOKI_UID", "grafanacloud-logs"),
+}
+SEVERITIES = {"critical", "warning"}
+NO_DATA_STATES = {"OK", "Alerting", "NoData"}
+QUERY_RANGE_SECONDS = 600
+
+
+def duration_seconds(value):
+    match = re.fullmatch(r"([1-9][0-9]*)([smh])", value)
+    if not match:
+        raise ValueError(f"Invalid duration: {value}")
+    return int(match.group(1)) * {"s": 1, "m": 60, "h": 3600}[match.group(2)]
+
+
+def query_model(rule):
+    if rule["datasource"] == "prometheus":
+        return {"refId": "A", "expr": rule["query"], "instant": True, "range": False}
+    return {"refId": "A", "expr": rule["query"], "queryType": "instant"}
+
+
+def build_rule(rule, folder_uid, group):
+    if rule["severity"] not in SEVERITIES or rule["noData"] not in NO_DATA_STATES:
+        raise ValueError(f"Invalid severity or noData state: {rule['uid']}")
+    if rule["datasource"] not in DATASOURCES or rule["condition"]["type"] not in ("gt", "lt"):
+        raise ValueError(f"Invalid datasource or condition: {rule['uid']}")
+    duration_seconds(rule["for"])
+    return {
+        "uid": rule["uid"],
+        "title": rule["title"],
+        "folderUID": folder_uid,
+        "ruleGroup": group,
+        "condition": "B",
+        "for": rule["for"],
+        "noDataState": rule["noData"],
+        "execErrState": "Error",
+        "labels": {"severity": rule["severity"], "service": "pauz"},
+        "annotations": {"summary": rule["summary"], "runbook": rule["runbook"]},
+        "data": [
+            {
+                "refId": "A",
+                "relativeTimeRange": {"from": QUERY_RANGE_SECONDS, "to": 0},
+                "datasourceUid": DATASOURCES[rule["datasource"]],
+                "model": query_model(rule),
+            },
+            {
+                "refId": "B",
+                "relativeTimeRange": {"from": 0, "to": 0},
+                "datasourceUid": "__expr__",
+                "model": {
+                    "refId": "B",
+                    "type": "threshold",
+                    "expression": "A",
+                    "conditions": [{"evaluator": {"type": rule["condition"]["type"], "params": [rule["condition"]["value"]]}}],
+                },
+            },
+        ],
+    }
+
+
+def build_groups(definition):
+    folder_uid = definition["folder"]["uid"]
+    uids = [rule["uid"] for group in definition["groups"] for rule in group["rules"]]
+    if len(uids) != len(set(uids)):
+        raise ValueError("Alert rule UIDs must be unique.")
+    return [
+        {
+            "title": group["name"],
+            "interval": duration_seconds(group["interval"]),
+            "rules": [build_rule(rule, folder_uid, group["name"]) for rule in group["rules"]],
+        }
+        for group in definition["groups"]
+    ]
+
+
+def request(base_url, token, method, path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"}
+    with urlopen(Request(base_url.rstrip("/") + path, data=data, headers=headers, method=method), timeout=30) as response:
+        return json.loads(response.read() or b"{}")
+
+
+def ensure_folder(base_url, token, folder):
+    try:
+        request(base_url, token, "GET", f"/api/folders/{quote(folder['uid'])}")
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        request(base_url, token, "POST", "/api/folders", {"uid": folder["uid"], "title": folder["title"]})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dry-run", action="store_true", help="Print the request bodies without calling Grafana")
+    arguments = parser.parse_args()
+    definition = json.loads(RULES_FILE.read_text(encoding="utf-8"))
+    groups = build_groups(definition)
+    if arguments.dry_run:
+        print(json.dumps(groups, ensure_ascii=False, indent=2))
+        return
+    base_url, token = os.environ.get("GRAFANA_URL", ""), os.environ.get("GRAFANA_TOKEN", "")
+    if not re.fullmatch(r"https://[a-z0-9-]+\.grafana\.net/?", base_url) or not token:
+        sys.exit("Set GRAFANA_URL (https://<stack>.grafana.net) and GRAFANA_TOKEN.")
+    folder = definition["folder"]
+    ensure_folder(base_url, token, folder)
+    for group in groups:
+        path = f"/api/v1/provisioning/folder/{quote(folder['uid'])}/rule-groups/{quote(group['title'])}"
+        request(base_url, token, "PUT", path, group)
+        print(f"Applied {group['title']}: {len(group['rules'])} rules")
+
+
+if __name__ == "__main__":
+    main()
