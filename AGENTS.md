@@ -24,6 +24,7 @@
 | 개발 환경 · 기술 스택 · 설정 · 환경 변수 | [docs/development.md](docs/development.md) |
 | 패키지 구조 · 레이어 · 도메인 경계 | [docs/architecture.md](docs/architecture.md) |
 | 코드 작성 (Kotlin · Spring · JPA 규칙) | [docs/conventions/code.md](docs/conventions/code.md) |
+| 로그 남기기 (레벨 기준 · MDC · 출력 형식) | [docs/logging.md](docs/logging.md) |
 | 브랜치 · 커밋 · PR | [docs/conventions/git.md](docs/conventions/git.md) |
 | 도메인 목록 · 바꾸면 영향받는 도메인 | [docs/domains.yaml](docs/domains.yaml) · [docs/domain-impact.md](docs/domain-impact.md) |
 | 왜 이렇게 정했는지 · 결정 기록 | [docs/decisions/README.md](docs/decisions/README.md) |
