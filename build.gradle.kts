@@ -56,6 +56,9 @@ dependencies {
     // API 문서
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
 
+    // 로그
+    implementation("net.logstash.logback:logstash-logback-encoder:9.0")
+
     // Test: Spring Boot
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-validation-test")

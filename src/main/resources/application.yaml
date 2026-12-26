@@ -11,6 +11,10 @@ spring:
     multipart:
       enabled: false
 
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"
+
 springdoc:
   writer-with-order-by-keys: true
   swagger-ui:
