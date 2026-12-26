@@ -80,7 +80,7 @@ PY
 healthy() {
   local response
   response=$(curl --fail --silent --show-error --max-time 5 \
-    http://127.0.0.1:8080/actuator/health) || return 1
+    http://127.0.0.1:8080/readyz) || return 1
   printf '%s' "$response" | python3 -c \
     'import json,sys; sys.exit(0 if json.load(sys.stdin).get("status") == "UP" else 1)'
 }
