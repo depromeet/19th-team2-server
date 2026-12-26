@@ -1,0 +1,129 @@
+package com.depromeet.team2.global.logging
+
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.depromeet.team2.TestAuthConfiguration
+import com.depromeet.team2.TestcontainersConfiguration
+import com.depromeet.team2.global.exception.GlobalExceptionHandler
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
+import org.slf4j.MDC
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Import
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import tools.jackson.databind.ObjectMapper
+import java.security.MessageDigest
+import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@SpringBootTest(properties = ["APP_DEPLOYMENT_ENV=prod"])
+@AutoConfigureMockMvc
+@Import(TestAuthConfiguration::class, TestcontainersConfiguration::class)
+class MdcContextFlowTest {
+    @Autowired
+    private lateinit var mvc: MockMvc
+
+    @Autowired
+    private lateinit var mapper: ObjectMapper
+
+    @Autowired
+    private lateinit var jdbc: JdbcClient
+
+    private val handlerLogger = LoggerFactory.getLogger(GlobalExceptionHandler::class.java) as Logger
+    private val events = ListAppender<ILoggingEvent>()
+
+    @BeforeEach
+    fun attach() {
+        events.start()
+        handlerLogger.addAppender(events)
+    }
+
+    @AfterEach
+    fun detach() {
+        handlerLogger.detachAppender(events)
+    }
+
+    @Test
+    fun `인증된 요청의 로그에 traceId · endpoint · httpMethod · userId 가 붙고, 요청이 끝나면 지워진다`() {
+        val (accountId, token) = temporaryLogin()
+
+        val response =
+            mvc
+                .get("/api/v1/me/mission-settings") {
+                    header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+                    header(MdcContextFilter.TRACE_ID_HEADER, "app-trace_01")
+                }.andReturn()
+                .response
+
+        assertTrue(response.status in 400..499, response.contentAsString)
+        assertEquals("app-trace_01", response.getHeader(MdcContextFilter.TRACE_ID_HEADER))
+        val mdc = events.list.single().mdcPropertyMap
+        assertEquals("app-trace_01", mdc[MdcKeys.TRACE_ID])
+        assertEquals("/api/v1/me/mission-settings", mdc[MdcKeys.ENDPOINT])
+        assertEquals("GET", mdc[MdcKeys.HTTP_METHOD])
+        assertEquals(accountId.toString(), mdc[MdcKeys.USER_ID])
+        assertNull(MDC.getCopyOfContextMap()?.takeIf { it.isNotEmpty() })
+    }
+
+    @Test
+    fun `형식에 맞지 않는 X-Trace-Id 는 버리고 새로 만들며, 인증 전 요청에는 userId 가 없다`() {
+        val response =
+            mvc
+                .post("/api/v1/auth/temporary-login") {
+                    header(MdcContextFilter.TRACE_ID_HEADER, "bad trace id!")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"code":"${UUID.randomUUID()}"}"""
+                }.andReturn()
+                .response
+
+        val traceId = response.getHeader(MdcContextFilter.TRACE_ID_HEADER).orEmpty()
+        assertTrue(Regex("[0-9a-f]{32}").matches(traceId), traceId)
+        val mdc = events.list.single().mdcPropertyMap
+        assertEquals(traceId, mdc[MdcKeys.TRACE_ID])
+        assertNull(mdc[MdcKeys.USER_ID])
+    }
+
+    private fun temporaryLogin(): Pair<Long, String> {
+        val alias = UUID.randomUUID().toString()
+        val code = UUID.randomUUID().toString()
+        val hash = MessageDigest.getInstance("SHA-256").digest(code.toByteArray()).toHexString()
+        val accountId =
+            jdbc
+                .sql(
+                    """
+                    INSERT INTO member_accounts (login_issuer, login_subject, temporary_code_hash, created_at, updated_at)
+                    VALUES ('temporary', :alias, :hash, now(), now())
+                    RETURNING id
+                    """,
+                ).param("alias", alias)
+                .param("hash", hash)
+                .query(Long::class.java)
+                .single()
+        val body =
+            mvc
+                .post("/api/v1/auth/temporary-login") {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"code":"$code"}"""
+                }.andReturn()
+                .response
+                .contentAsByteArray
+        return accountId to
+            mapper
+                .readTree(body)
+                .path("result")
+                .path("accessToken")
+                .asString()
+    }
+}

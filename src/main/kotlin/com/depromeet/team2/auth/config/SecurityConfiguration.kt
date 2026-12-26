@@ -10,6 +10,7 @@ import org.springframework.security.config.Customizer
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter
 import org.springframework.security.web.AuthenticationEntryPoint
 import org.springframework.security.web.SecurityFilterChain
 import tools.jackson.databind.ObjectMapper
@@ -51,7 +52,8 @@ class SecurityConfiguration(
                 }
                 it.jwt(Customizer.withDefaults())
                 it.authenticationEntryPoint(entryPoint)
-            }.build()
+            }.addFilterAfter(UserIdMdcFilter(), BearerTokenAuthenticationFilter::class.java)
+            .build()
     }
 
     private fun authenticationEntryPoint() =
