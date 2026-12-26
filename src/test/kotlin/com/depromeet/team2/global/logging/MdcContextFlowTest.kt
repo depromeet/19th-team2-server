@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.depromeet.team2.TestAuthConfiguration
 import com.depromeet.team2.TestcontainersConfiguration
+import com.depromeet.team2.auth.config.SecurityConfiguration
 import com.depromeet.team2.global.exception.GlobalExceptionHandler
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -25,6 +26,7 @@ import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -41,18 +43,20 @@ class MdcContextFlowTest {
     @Autowired
     private lateinit var jdbc: JdbcClient
 
-    private val handlerLogger = LoggerFactory.getLogger(GlobalExceptionHandler::class.java) as Logger
+    private val loggers =
+        listOf(GlobalExceptionHandler::class.java, SecurityConfiguration::class.java)
+            .map { LoggerFactory.getLogger(it) as Logger }
     private val events = ListAppender<ILoggingEvent>()
 
     @BeforeEach
     fun attach() {
         events.start()
-        handlerLogger.addAppender(events)
+        loggers.forEach { it.addAppender(events) }
     }
 
     @AfterEach
     fun detach() {
-        handlerLogger.detachAppender(events)
+        loggers.forEach { it.detachAppender(events) }
     }
 
     @Test
@@ -93,6 +97,25 @@ class MdcContextFlowTest {
         val mdc = events.list.single().mdcPropertyMap
         assertEquals(traceId, mdc[MdcKeys.TRACE_ID])
         assertNull(mdc[MdcKeys.USER_ID])
+    }
+
+    @Test
+    fun `만료 · 위조 토큰으로 보안 필터에서 거절된 요청도 traceId 와 함께 WARN 을 한 번 남긴다`() {
+        val response =
+            mvc
+                .get("/api/v1/me/profile") {
+                    header(HttpHeaders.AUTHORIZATION, "Bearer forged.token.value")
+                    header(MdcContextFilter.TRACE_ID_HEADER, "forged-token-1")
+                }.andReturn()
+                .response
+
+        assertEquals(401, response.status)
+        val event = events.list.single()
+        assertEquals("WARN", event.level.toString())
+        assertEquals(SecurityConfiguration::class.java.name, event.loggerName)
+        assertEquals("forged-token-1", event.mdcPropertyMap[MdcKeys.TRACE_ID])
+        assertNull(event.mdcPropertyMap[MdcKeys.USER_ID])
+        assertFalse(event.formattedMessage.contains("forged.token.value"))
     }
 
     private fun temporaryLogin(): Pair<Long, String> {
