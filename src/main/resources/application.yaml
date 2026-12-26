@@ -13,7 +13,18 @@ spring:
 
 logging:
   pattern:
-    level: "%5p [%X{traceId:-}]"
+    level: "%5p [%X{traceId:-},%X{spanId:-}]"
+    # 트레이싱이 켜지면 Spring 이 traceId 를 한 번 더 찍는다.
+    correlation: ""
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  observations:
+    enable:
+      # 요청마다 보안 필터 구간이 여러 개 생긴다.
+      spring.security: false
 
 springdoc:
   writer-with-order-by-keys: true
