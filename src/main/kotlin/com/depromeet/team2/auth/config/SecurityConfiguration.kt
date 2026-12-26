@@ -2,6 +2,7 @@ package com.depromeet.team2.auth.config
 
 import com.depromeet.team2.auth.exception.AuthErrorCode
 import com.depromeet.team2.global.payload.ErrorResponse
+import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpHeaders
@@ -27,6 +28,8 @@ private val PUBLIC_PATHS = arrayOf(TEMPORARY_LOGIN_PATH, KAKAO_LOGIN_PATH, APPLE
 class SecurityConfiguration(
     private val mapper: ObjectMapper,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     @Bean
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
         val entryPoint = authenticationEntryPoint()
@@ -57,8 +60,15 @@ class SecurityConfiguration(
     }
 
     private fun authenticationEntryPoint() =
-        AuthenticationEntryPoint { _, response, _ ->
+        AuthenticationEntryPoint { _, response, exception ->
             val code = AuthErrorCode.AUTH_UNAUTHENTICATED
+            // 예외 메시지에는 토큰 내용이 들어갈 수 있어 종류만 남긴다.
+            log.warn(
+                ">>> [Http] 인증 실패 code={} status={} reason={}",
+                code.code,
+                code.status.value(),
+                exception.javaClass.simpleName,
+            )
             response.status = code.status.value()
             response.contentType = MediaType.APPLICATION_JSON_VALUE
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer")

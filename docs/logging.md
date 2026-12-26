@@ -13,7 +13,9 @@
 | `WARN` | 잠재적 문제지만 요청 처리에는 큰 지장이 없음 | 사용자 입력 오류, 만료 · 위조 토큰(4xx), 재시도로 복구된 일시 오류, try-catch 로 삼킨 부수 기능 실패(사진 정리 · Apple revoke 실패), fallback 발동 |
 | `ERROR` | 사람이 확인해야 하는 치명적 문제 | 예상 못 한 예외(500), 외부 연동 장애(502), 설정 · 자격증명 오류(OAuth `invalid_client`, Apple 개인 키), DB 접근 실패, OOM, 재시도를 다 쓰고 최종 실패해 데이터가 유실된 경우 |
 
-- 4xx 는 `WARN`, 5xx 는 `ERROR` 로 `GlobalExceptionHandler` 가 한 번만 남깁니다. 예외를 던지는 쪽에서 같은 내용을 또 찍지 않습니다.
+- 4xx 는 `WARN`, 5xx 는 `ERROR` 로 한 번만 남깁니다. 예외를 던지는 쪽에서 같은 내용을 또 찍지 않습니다.
+  - MVC 예외는 `GlobalExceptionHandler` 가 남깁니다.
+  - 토큰이 없거나 만료 · 위조된 요청은 보안 필터 체인에서 끝나므로 `SecurityConfiguration` 의 인증 실패 처리(`authenticationEntryPoint`)가 `WARN` 으로 남깁니다. 토큰 내용은 남기지 않고 예외 종류만 `reason` 으로 남깁니다.
 - 반복 횟수 자체가 중요한 값(대량 처리 건수 등)은 로그를 줄마다 남기지 않고 지표(metric)로 봅니다.
 - 토큰 · 비밀번호 · 키 · 인가 코드 같은 비밀값과 개인정보는 로그에 남기지 않습니다. 계정은 `accountId` 로만 남깁니다.
 
