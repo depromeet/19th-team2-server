@@ -56,6 +56,13 @@ dependencies {
     // API 문서
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
 
+    // 로그
+    implementation("net.logstash.logback:logstash-logback-encoder:9.0")
+
+    // 요청별 트레이스: traceId 를 OTel 로 만든다
+    implementation("org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry")
+    implementation("io.micrometer:micrometer-tracing-bridge-otel")
+
     // Test: Spring Boot
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-validation-test")

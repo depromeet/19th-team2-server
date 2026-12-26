@@ -46,3 +46,4 @@
 | 2026-12-19 | 개발 프로필 사진용 비공개 S3와 서명 조회 전용 CloudFront는 Terraform으로 관리하며 서명 개인 키는 SSM에 저장 | EC2 역할 권한과 캐시 정책을 관리하고 Spring Boot 외부 설정으로 기존 인스턴스에 연결 | 확정 |
 | 2026-12-19 | AWS 배포 환경의 앱 비밀값은 Parameter Store의 환경별 SecureString으로 관리, RDS 관리형 비밀번호는 Secrets Manager 사용 | 비밀값을 Terraform 상태와 서버 설정 파일에 보관할 필요를 없애고, RDS 비밀번호 관리 기능을 유지. [구성](../infrastructure.md#애플리케이션-비밀값-관리) | 확정 |
 | 2026-12-19 | 회원 탈퇴는 소셜 연결 끊기를 먼저 하고 성공해야 계정을 지움, 데이터는 FK `ON DELETE CASCADE` 로 즉시 삭제 | 계정을 먼저 지우면 끊기 실패 시 우리 쪽 기록 없이 카카오 연결만 남음. 실패 시 사용자가 다시 시도할 수 있음 | 확정 |
+| 2026-12-26 | 로그는 stdout 한 줄 JSON(`prod`)으로 내보내고, 요청 상관키 `traceId` · `endpoint` · `httpMethod` · `userId` 는 MDC 로 자동 부착, 검색할 값은 `kv()` 로 남김. `traceId` 는 Micrometer Tracing(OpenTelemetry)의 trace ID 를 씀 | 수집기에서 필드로 검색하고 요청 하나의 로그를 `traceId` 로 묶기 위함. OTel trace ID 를 쓰면 Grafana 에서 로그와 trace 를 같은 값으로 찾음. 리소스 ID 는 MDC 에 넣지 않음. [로깅 전략](../logging.md) | 확정 |
