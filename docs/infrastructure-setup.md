@@ -340,7 +340,7 @@ aws --profile team2-dev --region ap-northeast-2 ssm describe-parameters \
 ```
 
 등록 후 앱이 시작될 때 자동으로 읽습니다. 기존 서비스에 설정한 `AUTH_JWT_SECRET_BASE64` 값이 남아 있다면 파라미터를 등록하고 배포 성공을 확인한 뒤 해당 systemd 설정을 제거합니다.
-값을 갱신할 때도 같은 파라미터의 버전을 업데이트하고 Session Manager에서 `sudo systemctl restart team2-server`를 실행한 뒤 `curl --fail http://127.0.0.1:8080/actuator/health`로 확인합니다. CloudFront 개인 키 교체 시 대응하는 공개 키를 먼저 신뢰 키 그룹에 추가하고 서비스에 설정합니다.
+값을 갱신할 때도 같은 파라미터의 버전을 업데이트하고 Session Manager에서 `sudo systemctl restart team2-server`를 실행한 뒤 `curl --fail http://127.0.0.1:8080/readyz`로 확인합니다. CloudFront 개인 키 교체 시 대응하는 공개 키를 먼저 신뢰 키 그룹에 추가하고 서비스에 설정합니다.
 
 ### 앱 설정
 
@@ -404,3 +404,7 @@ terraform -chdir=infra/dev init -backend-config=backend.hcl -lockfile=readonly
 이후의 일반 변경 작업은 [GitHub Actions 배포 절차](#github-variables-등록첫-배포)를 따릅니다. 로컬에서 확인하려면 [로컬 변경 반영 순서](infrastructure.md#로컬에서-인프라-변경-반영)를 참고합니다.
 
 기존 환경을 Parameter Store 기반으로 전환하는 경우 EC2 시작 설정이 변경되어 EC2가 교체될 수 있습니다. 기존 서명 키와 필요한 비밀값을 등록하고 Terraform plan을 검토한 후 적용합니다. 새 EC2에 대한 JAR 배포는 main의 Apply가 성공한 뒤 이어집니다.
+
+## 8. 모니터링 연결
+
+Grafana Cloud 스택 생성, 토큰 등록, `enable_monitoring` 설정, 알림 룰 적용은 [모니터링](monitoring.md#grafana-cloud-연결) 문서를 따릅니다. 모니터링을 켜면 EC2 가 교체되고 main 의 CD 가 새 EC2 에 다시 배포합니다.
