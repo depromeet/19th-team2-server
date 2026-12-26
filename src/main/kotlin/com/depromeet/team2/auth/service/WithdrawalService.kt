@@ -8,6 +8,7 @@ import com.depromeet.team2.auth.exception.AuthErrorCode
 import com.depromeet.team2.auth.repository.AppleCredentialRepository
 import com.depromeet.team2.global.exception.DynamicException
 import com.depromeet.team2.member.service.MemberAccountService
+import net.logstash.logback.argument.StructuredArguments.kv
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpClientErrorException
@@ -31,18 +32,28 @@ class WithdrawalService(
     fun withdraw(accountId: Long) {
         val login = accounts.findLogin(accountId) ?: return
         when (login.loginIssuer) {
-            KakaoLoginService.KAKAO_LOGIN_ISSUER -> unlinkKakao(login.loginSubject.toLong())
+            KakaoLoginService.KAKAO_LOGIN_ISSUER -> unlinkKakao(accountId, login.loginSubject.toLong())
             AppleLoginService.APPLE_LOGIN_ISSUER -> revokeApple(accountId)
         }
         accounts.delete(accountId)
+        if (login.loginIssuer in SOCIAL_LOGIN_ISSUERS) {
+            log.info("소셜 계정 탈퇴 완료 {} {}", kv("accountId", accountId), kv("loginIssuer", login.loginIssuer))
+        }
     }
 
-    private fun unlinkKakao(kakaoId: Long) {
+    private fun unlinkKakao(
+        accountId: Long,
+        kakaoId: Long,
+    ) {
         try {
             val unlinked = kakao.unlink("KakaoAK ${properties.adminKey}", "user_id", kakaoId)?.id
             if (unlinked != kakaoId) throw unlinkFailed(null, "카카오 연결 끊기 응답 회원번호 불일치")
+            log.info("카카오 연결 끊기 완료 {}", kv("accountId", accountId))
         } catch (e: HttpClientErrorException) {
-            if (kakaoErrorCode(e) == ALREADY_UNLINKED) return
+            if (kakaoErrorCode(e) == ALREADY_UNLINKED) {
+                log.info("카카오 연결이 이미 끊긴 계정 {}", kv("accountId", accountId))
+                return
+            }
             throw unlinkFailed(e, "카카오 응답 ${e.statusCode.value()} code=${kakaoErrorCode(e)}")
         } catch (e: RestClientException) {
             throw unlinkFailed(e, "카카오 연결 끊기 실패")
@@ -54,6 +65,7 @@ class WithdrawalService(
         try {
             val refreshToken = appleCredentials.findRefreshToken(accountId) ?: return
             apple.revoke(appleProperties.clientId, appleClientSecrets.create(), refreshToken, "refresh_token")
+            log.info("Apple 토큰 revoke 완료 {}", kv("accountId", accountId))
         } catch (e: HttpClientErrorException) {
             if (appleError(e) != AppleLoginService.INVALID_GRANT) {
                 log.warn("Apple 토큰 revoke 실패, 탈퇴는 진행 status={} error={}", e.statusCode.value(), appleError(e))
@@ -79,5 +91,7 @@ class WithdrawalService(
 
     companion object {
         private const val ALREADY_UNLINKED = -101
+        private val SOCIAL_LOGIN_ISSUERS =
+            setOf(KakaoLoginService.KAKAO_LOGIN_ISSUER, AppleLoginService.APPLE_LOGIN_ISSUER)
     }
 }
