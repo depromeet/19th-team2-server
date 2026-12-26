@@ -8,8 +8,10 @@ import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfig
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
+import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
 import tools.jackson.databind.ObjectMapper
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -42,7 +44,16 @@ class MonitoringEndpointTest {
 
     @Test
     fun `요청 지표는 공통 태그와 고정 구간으로 노출하고, 수집 · health 요청은 빼고 센다`() {
-        mvc.get("/api/v1/missions")
+        // 보안 필터를 통과해 MVC 핸들러까지 가는 공개 API 로 요청 지표를 만든다.
+        val login =
+            mvc
+                .post("/api/v1/auth/temporary-login") {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"code":"not-registered"}"""
+                }.andReturn()
+                .response
+        assertEquals(401, login.status, login.contentAsString)
+        assertTrue(login.contentAsString.contains("AUTH_INVALID_TEMP_CODE"), login.contentAsString)
         mvc.get("/readyz")
 
         val metrics =
@@ -53,7 +64,7 @@ class MonitoringEndpointTest {
                 .lines()
         val requests = metrics.filter { it.startsWith("http_server_requests_seconds_bucket{") }
 
-        assertTrue(requests.any { "uri=\"/api/v1/missions\"" in it }, requests.joinToString("\n"))
+        assertTrue(requests.any { "uri=\"/api/v1/auth/temporary-login\"" in it }, requests.joinToString("\n"))
         assertTrue(requests.all { "application=\"team2-server\"" in it && "env=\"prod\"" in it })
         assertFalse(requests.any { "uri=\"/actuator" in it || "uri=\"/readyz\"" in it || "uri=\"/livez\"" in it })
         val buckets = requests.mapNotNull { Regex("le=\"([^\"]+)\"").find(it)?.groupValues?.get(1) }.toSet()
