@@ -26,7 +26,8 @@ infra/
 └── templates/
     ├── user-data.sh.tftpl      # EC2 최초 부팅: Temurin·SSM Agent·스크립트·스왑·Caddy·Alloy 설치
     ├── team2-server.service    # 앱 프로세스의 systemd 실행·재시작·권한 설정
-    ├── config.alloy            # Alloy 수집 설정: 앱 지표·journald 로그·OTLP trace → Grafana Cloud
+    ├── config.alloy            # Alloy 수집 설정: 앱 지표·journald 로그·OTLP trace → Grafana Cloud (서버의 /etc/alloy/team2.alloy)
+    ├── team2-alloy-install.sh  # 부팅과 분리된 Alloy 설치. team2-alloy-install 서비스가 성공할 때까지 재시도
     └── team2-alloy-start.sh    # Alloy 시작 시 Grafana Cloud 주소·토큰을 Parameter Store에서 읽어 전달
 ```
 

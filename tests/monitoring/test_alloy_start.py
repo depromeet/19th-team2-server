@@ -47,7 +47,7 @@ class AlloyStartTest(unittest.TestCase):
         result = self.run_script(VALUES)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("args=run --storage.path=/var/lib/alloy/data", result.stdout)
-        self.assertIn("/etc/alloy/config.alloy", result.stdout)
+        self.assertIn("/etc/alloy/team2.alloy", result.stdout)
         self.assertIn("GRAFANA_CLOUD_TOKEN=glc_secret", result.stdout)
         self.assertIn("GRAFANA_CLOUD_OTLP_USER=1003", result.stdout)
         self.assertNotIn("glc_secret", result.stderr)

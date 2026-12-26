@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create or update the Grafana Cloud Synthetic Monitoring checks in monitoring/grafana/synthetic-checks.json.
 
-Checks are matched by job name and target, so running this again updates them in place.
+Checks are matched by job name, so changing a target updates the existing check instead of adding another.
 
   SM_API_URL=https://synthetic-monitoring-api-<region>.grafana.net SM_TOKEN=<synthetic monitoring token> \\
     python3 scripts/monitoring/apply_synthetic_checks.py [--dry-run]
@@ -60,6 +60,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Print the checks with placeholder probe IDs")
     arguments = parser.parse_args()
     specs = json.loads(CHECKS_FILE.read_text(encoding="utf-8"))["checks"]
+    if len({spec["job"] for spec in specs}) != len(specs):
+        sys.exit("Synthetic check job names must be unique.")
     if arguments.dry_run:
         names = {name for spec in specs for name in spec["probes"]}
         placeholder = {name: index for index, name in enumerate(sorted(names), start=1)}
@@ -69,10 +71,10 @@ def main():
     if not re.fullmatch(r"https://synthetic-monitoring-api[a-z0-9.-]*\.grafana\.net/?", base_url) or not token:
         sys.exit("Set SM_API_URL (https://synthetic-monitoring-api-<region>.grafana.net) and SM_TOKEN.")
     probe_ids = {probe["name"]: probe["id"] for probe in request(base_url, token, "GET", "/api/v1/probe/list")}
-    existing = {(check["job"], check["target"]): check for check in request(base_url, token, "GET", "/api/v1/check/list")}
+    existing = {check["job"]: check for check in request(base_url, token, "GET", "/api/v1/check/list")}
     for spec in specs:
         check = build_check(spec, probe_ids)
-        current = existing.get((check["job"], check["target"]))
+        current = existing.get(check["job"])
         if current:
             request(base_url, token, "POST", "/api/v1/check/update", {**check, "id": current["id"], "tenantId": current["tenantId"]})
             print(f"Updated {check['job']}")

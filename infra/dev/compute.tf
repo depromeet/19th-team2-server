@@ -29,6 +29,7 @@ locals {
     alloy_version     = var.alloy_version
     alloy_config      = base64encode(file("${path.module}/../templates/config.alloy"))
     alloy_start       = base64encode(file("${path.module}/../templates/team2-alloy-start.sh"))
+    alloy_install     = base64encode(file("${path.module}/../templates/team2-alloy-install.sh"))
     alloy_environment = base64encode(local.alloy_environment)
   })
 }

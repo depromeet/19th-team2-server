@@ -107,24 +107,13 @@ CADDY
 %{ endif ~}
 
 %{ if enable_monitoring ~}
-cat > /etc/yum.repos.d/grafana.repo <<'REPO'
-[grafana]
-name=grafana
-baseurl=https://rpm.grafana.com
-repo_gpgcheck=1
-enabled=1
-gpgcheck=1
-gpgkey=https://rpm.grafana.com/gpg.key
-sslverify=1
-sslcacert=/etc/pki/tls/certs/ca-bundle.crt
-REPO
-dnf install -y 'alloy-${alloy_version}'
 install -d -m 0755 /etc/alloy
-printf '%s' '${alloy_config}' | base64 --decode > /etc/alloy/config.alloy
+printf '%s' '${alloy_config}' | base64 --decode > /etc/alloy/team2.alloy
 printf '%s' '${alloy_environment}' | base64 --decode > /etc/alloy/team2.env
-chmod 0644 /etc/alloy/config.alloy /etc/alloy/team2.env
+chmod 0644 /etc/alloy/team2.alloy /etc/alloy/team2.env
 printf '%s' '${alloy_start}' | base64 --decode > /usr/local/libexec/team2-alloy-start
-chmod 0755 /usr/local/libexec/team2-alloy-start
+printf '%s' '${alloy_install}' | base64 --decode > /usr/local/sbin/team2-alloy-install
+chmod 0755 /usr/local/libexec/team2-alloy-start /usr/local/sbin/team2-alloy-install
 install -d /etc/systemd/system/alloy.service.d
 cat > /etc/systemd/system/alloy.service.d/team2.conf <<'ALLOY'
 [Service]
@@ -136,9 +125,26 @@ MemoryMax=160M
 SupplementaryGroups=systemd-journal
 ExecStart=
 ExecStart=/usr/local/libexec/team2-alloy-start
-# 토큰 조회가 실패해도 시작 횟수 제한에 걸리지 않고 계속 다시 시도한다.
+# 값 조회가 실패해도 시작 횟수 제한에 걸리지 않고 계속 다시 시도한다.
 RestartSec=10
 ALLOY
+cat > /etc/systemd/system/team2-alloy-install.service <<'INSTALL'
+[Unit]
+Description=Install Grafana Alloy for team2 monitoring
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/team2/alloy-installed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/team2-alloy-install ${alloy_version}
+# 패키지 저장소 장애가 풀릴 때까지 계속 다시 시도한다.
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target
+INSTALL
 %{ endif ~}
 
 systemctl daemon-reload
@@ -147,6 +153,7 @@ systemctl enable team2-server
 systemctl enable --now caddy
 %{ endif ~}
 %{ if enable_monitoring ~}
-systemctl enable --now alloy
+systemctl enable team2-alloy-install.service
+systemctl start --no-block team2-alloy-install.service
 %{ endif ~}
 touch /var/lib/team2/bootstrap-complete

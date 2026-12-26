@@ -414,12 +414,13 @@ run "monitoring_installs_alloy_with_parameter_store_settings" {
   }
   assert {
     condition = (
-      strcontains(local.user_data, "dnf install -y 'alloy-1.22.1'") &&
+      strcontains(local.user_data, "ExecStart=/usr/local/sbin/team2-alloy-install 1.22.1") &&
       strcontains(local.user_data, "MemoryMax=160M") &&
       strcontains(local.user_data, "GOMEMLIMIT=100MiB") &&
-      strcontains(local.user_data, "systemctl enable --now alloy") &&
+      strcontains(local.user_data, "systemctl start --no-block team2-alloy-install.service") &&
+      !strcontains(local.user_data, "dnf install -y 'alloy") &&
       local.alloy_environment == "AWS_REGION=ap-northeast-2\nDEPLOYMENT_ENV=dev\nPARAMETER_PREFIX=/team2/dev/secrets\n"
     )
-    error_message = "Alloy must be pinned, memory-limited, started at boot and given only the parameter prefix."
+    error_message = "Alloy must be installed outside the bootstrap path, pinned, memory-limited and given only the parameter prefix."
   }
 }

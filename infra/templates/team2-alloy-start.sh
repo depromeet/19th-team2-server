@@ -23,4 +23,4 @@ done
 unset value
 
 exec "${ALLOY_BIN:-/usr/bin/alloy}" run --storage.path=/var/lib/alloy/data \
-  --server.http.listen-addr=127.0.0.1:12345 --disable-reporting /etc/alloy/config.alloy
+  --server.http.listen-addr=127.0.0.1:12345 --disable-reporting /etc/alloy/team2.alloy
