@@ -60,21 +60,22 @@ class MdcContextFlowTest {
     }
 
     @Test
-    fun `인증된 요청의 로그에 traceId · endpoint · httpMethod · userId 가 붙고, 요청이 끝나면 지워진다`() {
+    fun `앱이 보낸 traceparent 의 trace 를 이어 쓰고, 인증된 요청의 로그에 상관키가 붙었다가 요청이 끝나면 지워진다`() {
         val (accountId, token) = temporaryLogin()
 
         val response =
             mvc
                 .get("/api/v1/me/mission-settings") {
                     header(HttpHeaders.AUTHORIZATION, "Bearer $token")
-                    header(MdcContextFilter.TRACE_ID_HEADER, "app-trace_01")
+                    header("traceparent", "00-$APP_TRACE_ID-b7ad6b7169203331-01")
                 }.andReturn()
                 .response
 
         assertTrue(response.status in 400..499, response.contentAsString)
-        assertEquals("app-trace_01", response.getHeader(MdcContextFilter.TRACE_ID_HEADER))
+        assertEquals(APP_TRACE_ID, response.getHeader(MdcContextFilter.TRACE_ID_HEADER))
         val mdc = events.list.single().mdcPropertyMap
-        assertEquals("app-trace_01", mdc[MdcKeys.TRACE_ID])
+        assertEquals(APP_TRACE_ID, mdc[MdcKeys.TRACE_ID])
+        assertTrue(mdc["spanId"].orEmpty().matches(Regex("[0-9a-f]{16}")))
         assertEquals("/api/v1/me/mission-settings", mdc[MdcKeys.ENDPOINT])
         assertEquals("GET", mdc[MdcKeys.HTTP_METHOD])
         assertEquals(accountId.toString(), mdc[MdcKeys.USER_ID])
@@ -82,11 +83,10 @@ class MdcContextFlowTest {
     }
 
     @Test
-    fun `형식에 맞지 않는 X-Trace-Id 는 버리고 새로 만들며, 인증 전 요청에는 userId 가 없다`() {
+    fun `trace 헤더가 없으면 새 OTel traceId 를 응답 헤더와 로그에 같이 쓰고, 인증 전 요청에는 userId 가 없다`() {
         val response =
             mvc
                 .post("/api/v1/auth/temporary-login") {
-                    header(MdcContextFilter.TRACE_ID_HEADER, "bad trace id!")
                     contentType = MediaType.APPLICATION_JSON
                     content = """{"code":"${UUID.randomUUID()}"}"""
                 }.andReturn()
@@ -105,7 +105,6 @@ class MdcContextFlowTest {
             mvc
                 .get("/api/v1/me/profile") {
                     header(HttpHeaders.AUTHORIZATION, "Bearer forged.token.value")
-                    header(MdcContextFilter.TRACE_ID_HEADER, "forged-token-1")
                 }.andReturn()
                 .response
 
@@ -113,7 +112,7 @@ class MdcContextFlowTest {
         val event = events.list.single()
         assertEquals("WARN", event.level.toString())
         assertEquals(SecurityConfiguration::class.java.name, event.loggerName)
-        assertEquals("forged-token-1", event.mdcPropertyMap[MdcKeys.TRACE_ID])
+        assertEquals(response.getHeader(MdcContextFilter.TRACE_ID_HEADER), event.mdcPropertyMap[MdcKeys.TRACE_ID])
         assertNull(event.mdcPropertyMap[MdcKeys.USER_ID])
         assertFalse(event.formattedMessage.contains("forged.token.value"))
     }
@@ -148,5 +147,9 @@ class MdcContextFlowTest {
                 .path("result")
                 .path("accessToken")
                 .asString()
+    }
+
+    companion object {
+        private const val APP_TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
     }
 }

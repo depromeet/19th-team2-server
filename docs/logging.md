@@ -25,13 +25,16 @@
 
 | 키 | 넣는 곳 | 값 |
 |---|---|---|
-| `traceId` | `MdcContextFilter` (`global/logging`) | 요청 헤더 `X-Trace-Id` 가 `[A-Za-z0-9_-]{1,64}` 형식이면 그 값, 아니면 새로 만든 32자리 hex. 응답 헤더 `X-Trace-Id` 로 돌려줍니다 |
-| `endpoint` · `httpMethod` | `MdcContextFilter` | 요청 경로와 HTTP 메서드 |
+| `traceId` · `spanId` | Micrometer Tracing (OpenTelemetry) | 요청마다 여는 OTel trace 의 ID. 앱이 W3C `traceparent` 헤더를 보내면 그 trace 를 이어 씁니다. `MdcContextFilter` 가 응답 헤더 `X-Trace-Id` 로 돌려줍니다 |
+| `endpoint` · `httpMethod` | `MdcContextFilter` (`global/logging`) | 요청 경로와 HTTP 메서드 |
 | `userId` | `UserIdMdcFilter` (`auth/config`) | JWT 인증을 통과한 요청의 계정 ID. 로그인 · 재발급처럼 인증 전 요청에는 없습니다 |
 
-- `MdcContextFilter` 는 가장 먼저 실행되는 서블릿 필터라, 인증 실패 · 예외 처리 로그에도 키가 붙습니다. 요청이 끝나면 네 키를 모두 지웁니다.
+- trace 는 모든 요청에서 만듭니다(`management.tracing.sampling.probability: 1.0`). 로그의 `traceId` 로 Grafana 에서 같은 trace 를 찾을 수 있습니다. trace 를 Grafana Cloud 로 내보내는 설정은 모니터링 구성에서 따로 합니다.
+- `MdcContextFilter` 는 trace 를 여는 `ServerHttpObservationFilter` 바로 뒤, Spring Security 필터보다 앞에서 실행합니다. 그래서 인증 실패 · 예외 처리 로그에도 키가 붙습니다.
+- 트레이싱이 꺼져 있으면 `MdcContextFilter` 가 `traceId` 를 직접 만듭니다. 요청 헤더 `X-Trace-Id` 가 `[A-Za-z0-9_-]{1,64}` 형식이면 그 값, 아니면 새 32자리 hex 입니다.
+- Spring Security 관찰(`spring.security`)은 요청마다 구간이 여러 개 생겨 끕니다.
 - `UserIdMdcFilter` 는 보안 필터 체인 안에서 `BearerTokenAuthenticationFilter` 바로 뒤에 둡니다. 빈으로 등록하면 서블릿 필터로 한 번 더 걸리므로 `SecurityConfiguration` 에서만 만듭니다.
-- 앱이 같은 `X-Trace-Id` 를 보내면 앱 로그와 서버 로그를 같은 값으로 찾을 수 있습니다.
+- 앱이 `traceparent` 를 보내거나 응답의 `X-Trace-Id` 를 남기면 앱 로그와 서버 로그를 같은 값으로 찾을 수 있습니다.
 - 리소스 ID(미션 ID · 제한 ID 등)는 MDC 에 넣지 않습니다. 요청 단위 값은 `traceId` 로 묶입니다.
 
 ## 로그에 필드 추가하기
@@ -54,7 +57,7 @@ log.info("카카오 로그인 완료 {} {}", kv("accountId", accountId), kv("has
 
 | 프로필 | 형식 | 비고 |
 |---|---|---|
-| `prod` 외 (로컬 · 테스트) | Spring Boot 기본 콘솔 텍스트 | `logging.pattern.level` 로 레벨 옆에 `[traceId]` 를 찍습니다 |
+| `prod` 외 (로컬 · 테스트) | Spring Boot 기본 콘솔 텍스트 | `logging.pattern.level` 로 레벨 옆에 `[traceId,spanId]` 를 찍습니다 |
 | `prod` | 한 줄 JSON (`LogstashEncoder`) | MDC 키와 `kv()` 값이 최상위 필드가 되고, 값이 없으면 필드가 빠집니다. 배너는 끕니다 |
 
 prod JSON 예시:
@@ -65,7 +68,8 @@ prod JSON 예시:
   "level": "WARN",
   "logger_name": "com.depromeet.team2.global.exception.GlobalExceptionHandler",
   "message": ">>> [Http] 처리 실패 code=AUTH_INVALID_TEMP_CODE status=401 ...",
-  "traceId": "3f2a...",
+  "traceId": "89e080c08935671fa6bf3f39de58aeaa",
+  "spanId": "70cc60d7bd6c6bb5",
   "endpoint": "/api/v1/auth/temporary-login",
   "httpMethod": "POST",
   "userId": "1",
