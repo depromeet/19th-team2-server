@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "job": "pauz-api-readyz",
+      "target": "https://api.pauz.cloud/readyz",
+      "frequencySeconds": 60,
+      "timeoutSeconds": 10,
+      "probes": ["Seoul", "Tokyo"],
+      "validStatusCodes": [200],
+      "bodyRegexp": "\"status\":\"UP\""
+    }
+  ]
+}
