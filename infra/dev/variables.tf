@@ -185,3 +185,29 @@ variable "caddy_version" {
     error_message = "검증한 Caddy 릴리스 버전을 입력하세요."
   }
 }
+
+variable "swap_size_mib" {
+  description = "EC2 스왑 파일 크기(MiB). 0이면 만들지 않습니다."
+  type        = number
+  default     = 1024
+  validation {
+    condition     = var.swap_size_mib >= 0 && var.swap_size_mib <= 4096 && floor(var.swap_size_mib) == var.swap_size_mib
+    error_message = "스왑 크기는 0~4096 사이의 정수 MiB로 입력하세요."
+  }
+}
+
+variable "enable_monitoring" {
+  description = "EC2에 Grafana Alloy를 설치해 지표 · 로그 · trace를 Grafana Cloud로 보냅니다. 주소 · 사용자 ID · 토큰은 Parameter Store에 등록합니다."
+  type        = bool
+  default     = false
+}
+
+
+variable "alloy_version" {
+  type    = string
+  default = "1.22.1"
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.alloy_version))
+    error_message = "검증한 Grafana Alloy 릴리스 버전을 입력하세요."
+  }
+}

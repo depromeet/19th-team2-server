@@ -49,7 +49,8 @@ class ServerDeployTest(unittest.TestCase):
         )
         self.fake(
             "curl",
-            'import os,sys\nprint("{\\"status\\":\\"DOWN\\"}" if os.environ.get("FAIL_HEALTH") else "{\\"status\\":\\"UP\\"}")\n',
+            'import os,sys\nif os.environ.get("LEGACY_HEALTH") and sys.argv[-1].endswith("/readyz"): sys.exit(22)\n'
+            'print("{\\"status\\":\\"DOWN\\"}" if os.environ.get("FAIL_HEALTH") else "{\\"status\\":\\"UP\\"}")\n',
         )
         if not shutil.which("flock"):
             self.fake(
@@ -75,6 +76,10 @@ class ServerDeployTest(unittest.TestCase):
         self.assertEqual((self.server / "current" / "app.jar").read_bytes(), self.source.read_bytes())
         self.assertEqual((self.server / "last-successful").resolve(), (self.server / "current").resolve())
         self.assertFalse((self.server / "previous").exists())
+
+    def test_release_without_readyz_passes_the_legacy_health_check(self):
+        self.assert_success(self.execute(LEGACY_HEALTH="1"))
+        self.assertEqual((self.server / "last-successful").resolve(), (self.server / "current").resolve())
 
     def test_download_or_checksum_failure_does_not_restart_existing_service(self):
         for failure in ({"FAIL_DOWNLOAD": "1"}, {"SSM_ArtifactSha256": "0" * 64}):

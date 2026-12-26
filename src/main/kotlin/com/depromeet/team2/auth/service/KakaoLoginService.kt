@@ -9,6 +9,8 @@ import com.depromeet.team2.auth.exception.KakaoInvalidTokenException
 import com.depromeet.team2.global.exception.DynamicException
 import com.depromeet.team2.member.service.MemberAccountService
 import com.depromeet.team2.member.service.MemberProfileService
+import net.logstash.logback.argument.StructuredArguments.kv
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpClientErrorException
@@ -24,11 +26,15 @@ class KakaoLoginService(
     private val tokens: AuthTokenService,
     private val mapper: ObjectMapper,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     fun login(kakaoAccessToken: String): SocialLoginResponse {
         val kakaoId = verify(kakaoAccessToken)
         val accountId = accounts.findOrCreateAccountId(KAKAO_LOGIN_ISSUER, kakaoId.toString())
         val hasProfile = profiles.exists(accountId)
-        return SocialLoginResponse(tokens.issue(accountId), hasProfile)
+        val response = SocialLoginResponse(tokens.issue(accountId), hasProfile)
+        log.info("카카오 로그인 완료 {} {}", kv("accountId", accountId), kv("hasProfile", hasProfile))
+        return response
     }
 
     private fun verify(kakaoAccessToken: String): Long {

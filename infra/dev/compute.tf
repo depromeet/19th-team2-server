@@ -13,6 +13,24 @@ locals {
     frontend_origin         = var.frontend_origin
     jvm_max_heap            = var.jvm_max_heap
     release_retention_count = var.release_retention_count
+    monitoring_enabled      = var.enable_monitoring
+  })
+  user_data = templatefile("${path.module}/../templates/user-data.sh.tftpl", {
+    server_config     = base64encode(local.server_config)
+    start_script      = base64encode(file("${path.module}/../../scripts/deploy/server-start.py"))
+    deploy_script     = base64encode(file("${path.module}/../../scripts/deploy/server-deploy.sh"))
+    service_unit      = base64encode(file("${path.module}/../templates/team2-server.service"))
+    caddy_version     = var.caddy_version
+    caddy_config      = base64encode(var.enable_https ? "${var.api_domain} {\n  reverse_proxy 127.0.0.1:8080\n}\n" : "")
+    enable_https      = var.enable_https
+    aws_region        = var.aws_region
+    swap_size_mib     = var.swap_size_mib
+    enable_monitoring = var.enable_monitoring
+    alloy_version     = var.alloy_version
+    alloy_config      = base64encode(file("${path.module}/../templates/config.alloy"))
+    alloy_start       = base64encode(file("${path.module}/../templates/team2-alloy-start.sh"))
+    alloy_install     = base64encode(file("${path.module}/../templates/team2-alloy-install.sh"))
+    alloy_environment = base64encode(local.alloy_environment)
   })
 }
 
@@ -24,16 +42,7 @@ resource "aws_instance" "app" {
   vpc_security_group_ids      = [aws_security_group.app.id]
   iam_instance_profile        = aws_iam_instance_profile.app.name
   user_data_replace_on_change = true
-  user_data_base64 = base64gzip(templatefile("${path.module}/../templates/user-data.sh.tftpl", {
-    server_config = base64encode(local.server_config)
-    start_script  = base64encode(file("${path.module}/../../scripts/deploy/server-start.py"))
-    deploy_script = base64encode(file("${path.module}/../../scripts/deploy/server-deploy.sh"))
-    service_unit  = base64encode(file("${path.module}/../templates/team2-server.service"))
-    caddy_version = var.caddy_version
-    caddy_config  = base64encode(var.enable_https ? "${var.api_domain} {\n  reverse_proxy 127.0.0.1:8080\n}\n" : "")
-    enable_https  = var.enable_https
-    aws_region    = var.aws_region
-  }))
+  user_data_base64            = base64gzip(local.user_data)
 
   metadata_options {
     http_endpoint = "enabled"

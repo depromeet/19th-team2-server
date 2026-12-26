@@ -47,6 +47,19 @@ SystemMaxUse=100M
 JOURNAL
 systemctl restart systemd-journald
 
+%{ if swap_size_mib > 0 ~}
+# 앱과 Alloy 가 함께 도는 작은 인스턴스에서 메모리가 순간적으로 모자라도 바로 OOM 이 나지 않게 한다.
+if [[ ! -f /swapfile ]]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=${swap_size_mib} status=none
+  chmod 0600 /swapfile
+  mkswap /swapfile
+fi
+swapon --show=NAME --noheadings | grep -qx /swapfile || swapon /swapfile
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+echo 'vm.swappiness = 10' > /etc/sysctl.d/90-team2-swap.conf
+sysctl --load /etc/sysctl.d/90-team2-swap.conf
+%{ endif ~}
+
 %{ if enable_https ~}
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
@@ -93,9 +106,54 @@ WantedBy=multi-user.target
 CADDY
 %{ endif ~}
 
+%{ if enable_monitoring ~}
+install -d -m 0755 /etc/alloy
+printf '%s' '${alloy_config}' | base64 --decode > /etc/alloy/team2.alloy
+printf '%s' '${alloy_environment}' | base64 --decode > /etc/alloy/team2.env
+chmod 0644 /etc/alloy/team2.alloy /etc/alloy/team2.env
+printf '%s' '${alloy_start}' | base64 --decode > /usr/local/libexec/team2-alloy-start
+printf '%s' '${alloy_install}' | base64 --decode > /usr/local/sbin/team2-alloy-install
+chmod 0755 /usr/local/libexec/team2-alloy-start /usr/local/sbin/team2-alloy-install
+install -d /etc/systemd/system/alloy.service.d
+cat > /etc/systemd/system/alloy.service.d/team2.conf <<'ALLOY'
+[Service]
+EnvironmentFile=
+EnvironmentFile=/etc/alloy/team2.env
+# 앱 메모리를 밀어내지 않도록 Alloy 사용량을 묶는다.
+Environment=GOMEMLIMIT=100MiB
+MemoryMax=160M
+SupplementaryGroups=systemd-journal
+ExecStart=
+ExecStart=/usr/local/libexec/team2-alloy-start
+# 값 조회가 실패해도 시작 횟수 제한에 걸리지 않고 계속 다시 시도한다.
+RestartSec=10
+ALLOY
+cat > /etc/systemd/system/team2-alloy-install.service <<'INSTALL'
+[Unit]
+Description=Install Grafana Alloy for team2 monitoring
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/team2/alloy-installed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/team2-alloy-install ${alloy_version}
+# 패키지 저장소 장애가 풀릴 때까지 계속 다시 시도한다.
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target
+INSTALL
+%{ endif ~}
+
 systemctl daemon-reload
 systemctl enable team2-server
 %{ if enable_https ~}
 systemctl enable --now caddy
+%{ endif ~}
+%{ if enable_monitoring ~}
+systemctl enable team2-alloy-install.service
+systemctl start --no-block team2-alloy-install.service
 %{ endif ~}
 touch /var/lib/team2/bootstrap-complete

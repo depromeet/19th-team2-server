@@ -369,3 +369,58 @@ run "reject_reusing_artifact_bucket_for_avatars" {
   }
   expect_failures = [var.avatar_bucket_name]
 }
+
+run "monitoring_is_off_by_default_but_swap_is_created" {
+  command = plan
+  assert {
+    condition = (
+      !jsondecode(local.server_config).monitoring_enabled &&
+      !contains(keys(local.secret_parameters), "GRAFANA_CLOUD_TOKEN") &&
+      !strcontains(local.user_data, "alloy") &&
+      strcontains(local.user_data, "count=1024") &&
+      strcontains(local.user_data, "vm.swappiness = 10")
+    )
+    error_message = "Without monitoring the server must not install Alloy, but it still gets the default swap file."
+  }
+}
+
+run "swap_can_be_disabled" {
+  command = plan
+  variables {
+    swap_size_mib = 0
+  }
+  assert {
+    condition     = !strcontains(local.user_data, "/swapfile")
+    error_message = "A zero swap size must not create a swap file."
+  }
+}
+
+run "monitoring_installs_alloy_with_parameter_store_settings" {
+  command = plan
+  variables {
+    enable_monitoring = true
+  }
+  assert {
+    condition = (
+      jsondecode(local.server_config).monitoring_enabled &&
+      toset(keys(local.monitoring_secret_parameters)) == toset([
+        "GRAFANA_CLOUD_PROMETHEUS_URL", "GRAFANA_CLOUD_PROMETHEUS_USER", "GRAFANA_CLOUD_LOKI_URL",
+        "GRAFANA_CLOUD_LOKI_USER", "GRAFANA_CLOUD_OTLP_URL", "GRAFANA_CLOUD_OTLP_USER", "GRAFANA_CLOUD_TOKEN",
+      ]) &&
+      alltrue([for path in values(local.monitoring_secret_parameters) : startswith(path, "/team2/dev/secrets/GRAFANA_CLOUD_")]) &&
+      contains(local.secret_parameter_arns, "arn:aws:ssm:ap-northeast-2:123456789012:parameter/team2/dev/secrets/GRAFANA_CLOUD_TOKEN")
+    )
+    error_message = "Grafana Cloud settings must be SecureString parameters covered by the existing secret read and decrypt grants."
+  }
+  assert {
+    condition = (
+      strcontains(local.user_data, "ExecStart=/usr/local/sbin/team2-alloy-install 1.22.1") &&
+      strcontains(local.user_data, "MemoryMax=160M") &&
+      strcontains(local.user_data, "GOMEMLIMIT=100MiB") &&
+      strcontains(local.user_data, "systemctl start --no-block team2-alloy-install.service") &&
+      !strcontains(local.user_data, "dnf install -y 'alloy") &&
+      local.alloy_environment == "AWS_REGION=ap-northeast-2\nDEPLOYMENT_ENV=dev\nPARAMETER_PREFIX=/team2/dev/secrets\n"
+    )
+    error_message = "Alloy must be installed outside the bootstrap path, pinned, memory-limited and given only the parameter prefix."
+  }
+}
