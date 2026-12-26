@@ -40,7 +40,7 @@ Grafana Cloud Synthetic Monitoring (서울 · 도쿄)
 
 | 입력값 (`infra/dev`) | 기본값 | 설명 |
 |---|---|---|
-| `enable_monitoring` | `false` | `true` 면 부팅 스크립트가 Alloy 를 설치 · 실행합니다 |
+| `enable_monitoring` | `false` | `true` 면 부팅 후 `team2-alloy-install` 서비스가 Alloy 를 설치 · 실행합니다 |
 | `alloy_version` | `1.22.1` | 설치할 Alloy 버전. CI 의 `alloy validate` 도 같은 버전을 씁니다 |
 | `swap_size_mib` | `1024` | 스왑 파일 크기. 모니터링 여부와 관계없이 만듭니다 (`0` 이면 만들지 않음) |
 
@@ -58,7 +58,8 @@ Grafana Cloud Synthetic Monitoring (서울 · 도쿄)
 
 - Alloy 시작 스크립트(`team2-alloy-start`)가 시작할 때마다 이 값을 읽어 환경 변수로만 넘기고 파일에 쓰지 않습니다. `REPLACE_ME` 가 남아 있거나 형식이 틀리면 어떤 파라미터인지 로그(`journalctl -u alloy`)에 남기고 시작하지 않습니다.
 - 값을 바꾼 뒤에는 EC2 교체 없이 `sudo systemctl restart alloy` 로 반영합니다.
-- EC2 역할의 기존 비밀값 조회 · 복호화 권한에 `enable_monitoring=true` 일 때만 이 7개가 추가됩니다. 수집 설정은 `infra/templates/config.alloy` 입니다.
+- EC2 역할의 기존 비밀값 조회 · 복호화 권한에 `enable_monitoring=true` 일 때만 이 7개가 추가됩니다. 수집 설정은 `infra/templates/config.alloy` 이고 서버에서는 `/etc/alloy/team2.alloy` 로 둡니다(RPM 기본 설정 파일과 겹치지 않게).
+- Alloy 설치는 부팅 스크립트와 분리했습니다. 부팅 스크립트는 설치 서비스(`team2-alloy-install`)만 켜 두고 바로 끝나므로, Grafana 패키지 저장소가 장애여도 앱 배포는 막히지 않습니다. 설치 서비스는 성공할 때까지 1분마다 다시 시도하고, 성공하면 `/var/lib/team2/alloy-installed` 를 남깁니다. 상태는 `systemctl status team2-alloy-install` 로 봅니다.
 - 메모리: `t4g.micro`(910MB)에서 앱이 약 430MB 를 씁니다. Alloy 는 `GOMEMLIMIT=100MiB` · systemd `MemoryMax=160M` 으로 묶어 앱 메모리를 밀어내지 않게 하고, 1GB 스왑으로 순간적인 부족에 대비합니다. 계속 부족하면 `instance_type` 을 `t4g.small` 로 올립니다.
 - 부팅 스크립트(user data)를 바꾸므로 **모니터링을 켜거나 Alloy 설정 · 버전을 바꾸면 EC2 가 교체됩니다.** main 의 Apply 가 새 EC2 ID 를 배포 단계로 넘기므로 CD 가 그대로 새 EC2 에 배포합니다. 교체부터 배포까지 API 가 몇 분 끊깁니다.
 
@@ -73,9 +74,9 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
 | 성공 조건 | HTTPS, 응답 코드 200, 본문에 `"status":"UP"` |
 
 - `/readyz` 는 DB 까지 확인하므로 EC2 · Caddy · 인증서 · DNS · 앱 · DB 중 어디가 문제여도 실패합니다.
-- 두 위치 결과의 절반 넘게 2분 동안 실패하면 "API 외부 응답 실패"(critical)로 알립니다.
+- 최근 3분 동안 두 위치 결과의 절반 넘게 실패한 상태가 2분 이어지면 "API 외부 응답 실패"(critical)로 알립니다. 장애 후 알림까지 약 4~5분 걸립니다.
 - 지표 경로를 외부에 공개하지 않아도 되고, 서버 설정을 바꾸지 않아 EC2 교체도 없습니다.
-- 체크를 바꿀 때는 파일을 고친 뒤 적용 스크립트를 다시 실행합니다. 같은 `job` · `target` 의 체크는 새로 만들지 않고 갱신합니다.
+- 체크를 바꿀 때는 파일을 고친 뒤 적용 스크립트를 다시 실행합니다. 같은 `job` 의 체크는 대상 주소가 바뀌어도 새로 만들지 않고 갱신하므로, 알림 룰(`job` 기준)과 항상 같은 체크를 봅니다.
 
 ## Grafana Cloud 연결
 
@@ -124,20 +125,22 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
 
 | 그룹 | 룰 | 트리거 조건 | 지속 시간 | 등급 |
 |---|---|---|---|---|
-| `pauz-infra` | API 외부 응답 실패 | 외부 `/readyz` 체크 성공률 < 50% | 2분 | critical |
+| `pauz-infra` | API 외부 응답 실패 | 외부 `/readyz` 체크의 최근 3분 성공률 < 50% | 2분 | critical |
+| | 외부 health 체크 결과 없음 | 체크 결과가 전혀 들어오지 않음 (NoData) | 10분 | warning |
 | | 메인 서버 응답 없음 | 서버 지표가 전혀 들어오지 않음 (NoData) | 10분 | critical |
 | | 서비스 다운 | `up < 1` (Alloy 는 살아 있지만 앱 수집 실패) | 2분 | critical |
 | | GC 스레싱 | GC pause 시간이 실행 시간의 20% 이상 | 5분 | critical |
 | | JVM 힙 사용률 85% 초과 | heap used / max > 0.85 | 5분 | warning |
-| | Full GC 분당 1회 초과 | major GC 횟수 > 1/분 | 2분 | warning |
+| | Full GC 분당 1회 초과 | 최근 5분 평균 major GC 횟수 > 1/분 | 2분 | warning |
 | | CPU 사용률 90% 초과 | `system_cpu_usage` > 0.9 | 1분 | warning |
 | | DB 커넥션 풀 90% 초과 | HikariCP active / max > 0.9 | 5분 | warning |
 | `pauz-service` | 5xx 에러율 1% 초과 | 5xx / 전체 > 1% (요청이 0.05 rps 미만이면 평가하지 않음) | 5분 | critical |
 | | p99 응답시간 1초 초과 | `http.server.requests` p99 > 1s | 10분 | warning |
 | `pauz-logs` | ERROR 로그 급증 | 5분간 `level="ERROR"` 로그 10건 초과 | 5분 | warning |
 
-- 서버 다운은 "API 외부 응답 실패" 가 1~2분 안에 먼저 알립니다.
-- 데이터 없음(NoData): "메인 서버 응답 없음" 만 NoData 를 알림으로 봅니다. API 는 살아 있는데 Alloy 가 멈추거나 Grafana Cloud 로 보내지 못하는 경우를 10분 뒤 알립니다. 나머지 룰은 NoData 를 정상(`OK`)으로 봐서 같은 장애로 알림이 겹치지 않습니다.
+- 서버 다운은 "API 외부 응답 실패" 가 먼저 알립니다. 최근 3분 성공률이 50% 아래로 내려간 뒤(장애 후 약 2분) 그 상태가 2분 더 이어져야 울리므로, 장애가 나고 약 4~5분 뒤에 알림이 옵니다.
+- "외부 health 체크 결과 없음" 은 체크가 지워지거나 꺼져서 결과가 10분 넘게 끊긴 경우입니다. 이 동안에는 외부 장애를 알 수 없어 따로 알립니다.
+- 데이터 없음(NoData): "메인 서버 응답 없음" 과 "외부 health 체크 결과 없음" 만 NoData 를 알림으로 봅니다. API 는 살아 있는데 Alloy 가 멈추거나 Grafana Cloud 로 보내지 못하는 경우를 10분 뒤 알립니다. 나머지 룰은 NoData 를 정상(`OK`)으로 봐서 같은 장애로 알림이 겹치지 않습니다.
 - 앱만 내려가고 Alloy 가 살아 있으면 `up=0` 이 들어오므로 "서비스 다운" 이 2분 뒤 먼저 알립니다.
 - 보안 필터의 인증 실패는 `WARN` 이라 "ERROR 로그 급증" 에 세지 않습니다.
 - 등급은 룰의 `severity` 라벨입니다. critical 은 지금 사람이 봐야 하는 장애(서비스 다운 · GC 스레싱 · 5xx 급증), warning 은 다음 근무 시간에 봐도 되는 리소스 압박 · 정체입니다.

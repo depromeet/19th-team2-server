@@ -35,7 +35,8 @@
 - Spring Security 관찰(`spring.security`)은 요청마다 구간이 여러 개 생겨 끕니다.
 - `UserIdMdcFilter` 는 보안 필터 체인 안에서 `BearerTokenAuthenticationFilter` 바로 뒤에 둡니다. 빈으로 등록하면 서블릿 필터로 한 번 더 걸리므로 `SecurityConfiguration` 에서만 만듭니다.
 - 앱이 `traceparent` 를 보내거나 응답의 `X-Trace-Id` 를 남기면 앱 로그와 서버 로그를 같은 값으로 찾을 수 있습니다.
-- 리소스 ID(미션 ID · 제한 ID 등)는 MDC 에 넣지 않습니다. 요청 단위 값은 `traceId` 로 묶입니다.
+- 리소스 ID(미션 ID · 제한 ID 등)는 MDC 키로 따로 넣지 않습니다. 요청 단위 값은 `traceId` 로 묶입니다.
+- `endpoint` 는 실제 요청 경로라 경로에 있는 ID 가 그대로 남고, 모니터링을 켜면 Grafana Cloud 로도 전송됩니다. 경로의 ID 는 비밀값이 아니어서 디버깅을 위해 그대로 둡니다. 경로에 토큰 · 개인정보가 들어가는 API 는 만들지 않습니다.
 
 ## 로그에 필드 추가하기
 

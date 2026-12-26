@@ -31,7 +31,7 @@ class SyntheticChecksTest(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 synthetic.build_check({**self.spec, field: value}, PROBES)
 
-    def test_existing_check_is_updated_in_place_and_missing_check_is_added(self):
+    def test_check_with_the_same_job_is_updated_even_when_its_target_changed(self):
         calls = []
 
         def fake(_url, _token, method, path, body=None):
@@ -39,7 +39,7 @@ class SyntheticChecksTest(unittest.TestCase):
             if path == "/api/v1/probe/list":
                 return [{"name": name, "id": probe_id} for name, probe_id in PROBES.items()]
             if path == "/api/v1/check/list":
-                return [{"job": self.spec["job"], "target": self.spec["target"], "id": 7, "tenantId": 3}]
+                return [{"job": self.spec["job"], "target": "https://old.pauz.cloud/readyz", "id": 7, "tenantId": 3}]
             return {}
 
         environment = {"SM_API_URL": "https://synthetic-monitoring-api-test.grafana.net", "SM_TOKEN": "t"}
@@ -49,6 +49,8 @@ class SyntheticChecksTest(unittest.TestCase):
         method, path, body = calls[-1]
         self.assertEqual((method, path), ("POST", "/api/v1/check/update"))
         self.assertEqual((body["id"], body["tenantId"]), (7, 3))
+        self.assertEqual(body["target"], self.spec["target"])
+        self.assertEqual([call[1] for call in calls].count("/api/v1/check/add"), 0)
 
         calls.clear()
         with patch.dict(synthetic.os.environ, environment, clear=True), \

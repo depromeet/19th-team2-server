@@ -29,11 +29,18 @@ class AlertRulesTest(unittest.TestCase):
                 self.assertIn(rule["labels"]["severity"], ("critical", "warning"))
                 self.assertEqual(rule["folderUID"], "pauz")
 
-    def test_only_the_server_silence_rule_alerts_on_missing_data_after_ten_minutes(self):
-        alerting = [rule for rule in self.rules() if rule["noDataState"] == "Alerting"]
-        self.assertEqual([rule["uid"] for rule in alerting], ["pauz-server-no-data"])
-        self.assertEqual(alerting[0]["for"], "10m")
-        self.assertEqual(alerting[0]["labels"]["severity"], "critical")
+    def test_only_the_silence_rules_alert_on_missing_data_after_ten_minutes(self):
+        alerting = {rule["uid"]: rule for rule in self.rules() if rule["noDataState"] == "Alerting"}
+        self.assertEqual(set(alerting), {"pauz-server-no-data", "pauz-api-check-no-data"})
+        self.assertTrue(all(rule["for"] == "10m" for rule in alerting.values()))
+        self.assertEqual(alerting["pauz-server-no-data"]["labels"]["severity"], "critical")
+        self.assertEqual(alerting["pauz-api-check-no-data"]["labels"]["severity"], "warning")
+
+    def test_external_check_rules_watch_the_configured_synthetic_job(self):
+        jobs = {check["job"] for check in json.loads((alerts.RULES_FILE.parent / "synthetic-checks.json").read_text())["checks"]}
+        queries = [rule["data"][0]["model"]["expr"] for rule in self.rules() if "probe_" in rule["data"][0]["model"]["expr"]]
+        self.assertEqual(len(queries), 2)
+        self.assertTrue(all(any(f'job="{job}"' in query for job in jobs) for query in queries))
 
     def test_invalid_definitions_are_rejected_before_calling_grafana(self):
         for path, value in (("severity", "info"), ("noData", "Ignore"), ("for", "10 minutes"), ("datasource", "tempo")):

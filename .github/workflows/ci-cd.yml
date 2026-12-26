@@ -92,6 +92,7 @@ jobs:
         run: |
           bash -n scripts/deploy/server-deploy.sh
           bash -n infra/templates/team2-alloy-start.sh
+          bash -n infra/templates/team2-alloy-install.sh
           python3 -m unittest discover -s tests/deploy -v
       - name: Check monitoring configuration
         run: |

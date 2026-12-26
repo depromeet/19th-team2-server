@@ -24,6 +24,21 @@
           "runbook": "Synthetic Monitoring 의 실패 로그로 응답 코드 · 시간 초과를 보고, EC2 상태와 systemctl status caddy team2-server 를 확인합니다."
         },
         {
+          "uid": "pauz-api-check-no-data",
+          "title": "외부 health 체크 결과 없음",
+          "severity": "warning",
+          "for": "10m",
+          "datasource": "prometheus",
+          "query": "count(probe_all_success_count{job=\"pauz-api-readyz\"})",
+          "condition": {
+            "type": "lt",
+            "value": 1
+          },
+          "noData": "Alerting",
+          "summary": "10분 넘게 외부 health 체크 결과가 들어오지 않습니다. 이 동안에는 \"API 외부 응답 실패\" 가 울리지 않습니다.",
+          "runbook": "Synthetic Monitoring 에 pauz-api-readyz 체크가 있고 켜져 있는지 확인합니다. 없으면 apply_synthetic_checks.py 를 다시 실행합니다."
+        },
+        {
           "uid": "pauz-server-no-data",
           "title": "메인 서버 응답 없음",
           "severity": "critical",
@@ -89,13 +104,13 @@
           "severity": "warning",
           "for": "2m",
           "datasource": "prometheus",
-          "query": "sum by (instance) (increase(jvm_gc_pause_seconds_count{job=\"pauz\", action=~\".*major.*\"}[1m]))",
+          "query": "sum by (instance) (rate(jvm_gc_pause_seconds_count{job=\"pauz\", action=~\".*major.*\"}[5m])) * 60",
           "condition": {
             "type": "gt",
             "value": 1
           },
           "noData": "OK",
-          "summary": "Full GC 가 분당 1회보다 자주 일어납니다.",
+          "summary": "최근 5분 평균으로 Full GC 가 분당 1회보다 자주 일어납니다.",
           "runbook": "힙 사용률과 요청량을 함께 확인합니다."
         },
         {
