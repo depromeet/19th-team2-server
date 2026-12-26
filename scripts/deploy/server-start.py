@@ -7,6 +7,9 @@ import pwd
 import subprocess
 
 
+ALLOY_OTLP_TRACES_ENDPOINT = "http://127.0.0.1:4318/v1/traces"
+
+
 def read_secure_parameter(region, name):
     result = subprocess.run(
         [
@@ -65,6 +68,20 @@ def read_avatar_configuration(region, deployment_env):
     return values
 
 
+def application_settings(config):
+    settings = {
+        "server": {"address": "127.0.0.1", "port": 8080},
+        "app": {"cors": {"allowed-origins": [config["frontend_origin"]]}},
+    }
+    # Traces go to the Alloy agent on this host, which only exists when monitoring is enabled.
+    if config.get("monitoring_enabled") is True:
+        settings["management"] = {
+            "tracing": {"export": {"otlp": {"enabled": True}}},
+            "opentelemetry": {"tracing": {"export": {"otlp": {"endpoint": ALLOY_OTLP_TRACES_ENDPOINT}}}},
+        }
+    return settings
+
+
 def main():
     with open("/etc/team2/deploy.json", encoding="utf-8") as source:
         config = json.load(source)
@@ -118,12 +135,7 @@ def main():
         "AVATAR_SIGNING_KEY_PARAMETER": parameters["AVATAR_SIGNING_KEY"],
         **{name: os.environ[name] for name in ("AUTH_JWT_ISSUER",) if name in os.environ},
         **avatar_configuration,
-        "SPRING_APPLICATION_JSON": json.dumps(
-            {
-                "server": {"address": "127.0.0.1", "port": 8080},
-                "app": {"cors": {"allowed-origins": [config["frontend_origin"]]}},
-            }
-        ),
+        "SPRING_APPLICATION_JSON": json.dumps(application_settings(config)),
     }
     user = pwd.getpwnam("team2")
     os.setgroups([])

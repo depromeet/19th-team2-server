@@ -62,6 +62,10 @@ dependencies {
     // 요청별 트레이스: traceId 를 OTel 로 만든다
     implementation("org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry")
     implementation("io.micrometer:micrometer-tracing-bridge-otel")
+    implementation("io.opentelemetry:opentelemetry-exporter-otlp")
+
+    // 지표
+    implementation("io.micrometer:micrometer-registry-prometheus")
 
     // Test: Spring Boot
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
