@@ -1,0 +1,16 @@
+[
+  {
+    "avatarId": "default",
+    "avatarUrl": "/avatars/defaults/default-v1.webp"
+  },
+  {
+    "avatarId": "example_avatar",
+    "avatarUrl": "/avatars/defaults/default-v1.webp",
+    "selectable": false
+  },
+  {
+    "avatarId": "example_avatar_alt",
+    "avatarUrl": "/avatars/defaults/default-v1.webp",
+    "selectable": false
+  }
+]

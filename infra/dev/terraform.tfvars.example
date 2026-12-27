@@ -1,0 +1,29 @@
+aws_region           = "ap-northeast-2"
+aws_account_id       = "REPLACE_ME_AWS_ACCOUNT_ID"
+artifact_bucket_name = "REPLACE_ME_ARTIFACT_BUCKET"
+github_repository    = "depromeet/19th-team2-server"
+
+# 프로필 사진 저장소를 사용하려면 공개 키를 준비하고 배포 전 SecureString을 등록합니다.
+enable_avatar_uploads = false
+# avatar_bucket_name = "REPLACE_ME_AVATAR_BUCKET"
+# 공개 키 PEM은 TF_VAR_avatar_cloudfront_public_key_pem 환경 변수로 전달하거나 tfvars에 저장합니다.
+avatar_signing_key_parameter = "/team2/dev/secrets/AVATAR_SIGNING_KEY"
+
+# AWS CLI로 PostgreSQL 18의 서울 리전 생성 가능 조합을 조회한 뒤 입력합니다.
+db_engine_version    = "REPLACE_ME_POSTGRES_18_MINOR_VERSION"
+db_instance_class    = "REPLACE_ME_DB_INSTANCE_CLASS"
+db_allocated_storage = 20
+# AWS 무료 플랜 계정은 1일까지만 허용됩니다. 유료 플랜 전환 후 늘릴 수 있습니다.
+db_backup_retention_period = 1
+
+instance_type           = "t4g.micro"
+jvm_max_heap            = "384m"
+release_retention_count = 5
+
+# 도메인이 정해질 때까지 false로 두고 내부 health부터 검증합니다.
+enable_https    = false
+api_domain      = "api.example.com"
+frontend_origin = "https://app.example.com"
+
+# 이미 GitHub OIDC provider가 있는 계정은 실제 ARN을 입력합니다.
+# existing_github_oidc_provider_arn = "arn:aws:iam::REPLACE_ME_AWS_ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
