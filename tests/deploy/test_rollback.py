@@ -1,14 +1,26 @@
 import importlib
 import os
 from pathlib import Path
+import io
 import sys
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "deploy"))
 rollback = importlib.import_module("rollback")
 
 SHA = "a" * 40
+
+
+class FakeResponse(io.BytesIO):
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
 
 
 def environment(**overrides):
@@ -19,6 +31,7 @@ def environment(**overrides):
         "AWS_REGION": "ap-northeast-2",
         "DEV_ARTIFACT_BUCKET": "artifacts",
         "DEV_SSM_DOCUMENT_NAME": "team2-dev-deploy",
+        "DEV_DEPLOY_ROLE_ARN": "arn:aws:iam::123456789012:role/team2-dev-github-deploy",
         "DEV_INSTANCE_NAME": "team2-dev-app",
         "DEV_API_URL": "https://api.example.com",
         "ROLLBACK_VERSION": "v1.0.0",
@@ -73,7 +86,30 @@ class RollbackTest(unittest.TestCase):
         self.assertEqual(copy.call_args_list[1].args[1], f"s3://artifacts/releases/{SHA}/200-1/app.jar")
         send.assert_called_once_with("i-new", f"releases/{SHA}/200-1", "b" * 64, SHA)
         wait.assert_called_once_with("command", "i-new")
-        https.assert_called_once_with("https://api.example.com")
+        https.assert_called_once_with("https://api.example.com", paths=("/readyz", "/actuator/health"))
+
+    def test_missing_or_placeholder_configuration_is_rejected_before_aws(self):
+        for name, value in (("DEV_DEPLOY_ROLE_ARN", ""), ("DEV_API_URL", ""), ("DEV_API_URL", "http://api.example.com"),
+                            ("DEV_ARTIFACT_BUCKET", "REPLACE_ME")):
+            with self.subTest(name=name, value=value), patch.dict(os.environ, environment(**{name: value}), clear=True), \
+                    patch.object(rollback, "aws") as aws_call, self.assertRaises(ValueError) as raised:
+                rollback.main()
+            self.assertIn(name, str(raised.exception))
+            aws_call.assert_not_called()
+
+    def test_older_release_without_readyz_passes_on_actuator_health(self):
+        responses = {"https://api.example.com/readyz": None, "https://api.example.com/actuator/health": b'{"status":"UP"}'}
+
+        def fake_urlopen(url, timeout):
+            body = responses[url]
+            if body is None:
+                raise HTTPError(url, 404, "Not Found", {}, None)
+            return FakeResponse(body)
+
+        with patch("dispatch.urlopen", side_effect=fake_urlopen):
+            rollback.wait_for_https("https://api.example.com", attempts=1, paths=rollback.HEALTH_PATHS)
+        with patch("dispatch.urlopen", side_effect=fake_urlopen), self.assertRaises(RuntimeError):
+            rollback.wait_for_https("https://api.example.com", attempts=1)
 
 
 if __name__ == "__main__":

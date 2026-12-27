@@ -28,7 +28,9 @@ API 를 깨는지는 PR 제목만으로 알 수 없으니, 포함 PR 의 컨트�
 
 - **CI · Terraform 실패:** 배포하지 않습니다. 원인을 고친 PR 을 `develop` 에 머지하고 PATCH 를 올려 다시 릴리스합니다.
 - **배포 health 실패 · 배포 후 장애:** 이전 Release 로 되돌립니다. [롤백](#롤백)을 봅니다.
-- **GitHub Release 만 실패:** 배포는 끝난 상태입니다. 같은 버전 태그가 다른 커밋에 있으면 Release 를 만들지 않고 실패하니, 태그를 확인합니다. `gh release create vX.Y.Z --target <main 머지 커밋> --title vX.Y.Z --notes-file <노트>` 로 만듭니다.
+- **GitHub Release 만 실패:** 배포는 끝난 상태입니다. 먼저 같은 버전 태그가 있는지 봅니다 (`gh api repos/{owner}/{repo}/commits/refs/tags/vX.Y.Z --jq .sha`).
+  - 태그가 없으면 `gh release create vX.Y.Z --target <main 머지 커밋> --title vX.Y.Z --notes-file <노트>` 로 만듭니다.
+  - 태그가 배포한 커밋이 아닌 다른 커밋을 가리키면 Release 를 만들지 않습니다. `--target` 은 태그를 새로 만들 때만 쓰여서, 그대로 만들면 엉뚱한 커밋에 Release 가 붙고 롤백도 그 커밋의 JAR 을 찾습니다. 사람이 태그를 정리하거나 다른 버전을 정한 뒤 대상 커밋을 다시 확인하고 만듭니다.
 
 ## 롤백
 
@@ -42,14 +44,28 @@ API 를 깨는지는 PR 제목만으로 알 수 없으니, 포함 PR 의 컨트�
    ```
 
 3. `production` environment 승인자가 승인하면 진행합니다. 승인자는 레포 **Settings → Environments → production** 에서 정합니다. 실행한 사람이 직접 승인할 수 있습니다.
-4. workflow 가 SSM 실행 결과와 `/readyz` 200 을 확인합니다. 실패하면 workflow 가 실패로 끝납니다.
+4. workflow 가 SSM 실행 결과와 외부 health 를 확인합니다. `/readyz` 가 없는 이전 릴리스(v1.0.0 등)는 `/actuator/health` 로 확인합니다. 실패하면 workflow 가 실패로 끝납니다.
 
-롤백 workflow 를 쓸 수 없을 때(GitHub 장애 등)는 AWS 관리자 권한으로 같은 EC2 의 직전 성공 릴리스로 되돌릴 수 있습니다. EC2 가 교체된 직후에는 직전 릴리스가 없어 이 방법이 실패합니다.
+workflow 는 GitHub Variables `AWS_REGION` · `DEV_DEPLOY_ROLE_ARN` · `DEV_ARTIFACT_BUCKET` · `DEV_SSM_DOCUMENT_NAME` · `DEV_API_URL` 을 씁니다. 하나라도 비어 있거나 형식이 틀리면 AWS 에 접근하기 전에 실패합니다. 값은 `terraform -chdir=infra/dev output github_variables` 와 같아야 합니다([최초 세팅](infrastructure-setup.md)).
+
+롤백 workflow 를 쓸 수 없을 때(GitHub 장애 등)는 AWS 관리자 권한으로 같은 EC2 의 직전 성공 릴리스로 되돌릴 수 있습니다. 이 방법은 버전을 고를 수 없습니다. 서버가 `current` 와 `last-successful` 이 다르면 `last-successful` 로, 같으면 `previous` 로 되돌립니다. EC2 가 교체된 직후에는 대상이 없어 실패합니다.
+
+먼저 실제로 되돌아갈 릴리스를 확인합니다. 출력의 `releases/<커밋>/<실행>` 에서 커밋을 보고, 그 커밋과 지금 커밋 사이의 마이그레이션으로 위 1번의 DB 호환을 확인합니다. 원하는 버전이 아니거나 호환을 확인하지 못하면 실행하지 않습니다.
 
 ```bash
 export AWS_PROFILE=team2-dev AWS_REGION=ap-northeast-2
 instance=$(aws ec2 describe-instances --filters Name=tag:Name,Values=team2-dev-app \
   Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text)
+check=$(aws ssm send-command --document-name AWS-RunShellScript --instance-ids "$instance" \
+  --parameters '{"commands":["for name in current last-successful previous; do echo \"$name $(readlink /opt/team2/$name)\"; done"]}' \
+  --query Command.CommandId --output text)
+aws ssm wait command-executed --command-id "$check" --instance-id "$instance"
+aws ssm get-command-invocation --command-id "$check" --instance-id "$instance" --query StandardOutputContent --output text
+```
+
+확인했으면 되돌립니다.
+
+```bash
 command=$(aws ssm send-command --document-name team2-dev-deploy --instance-ids "$instance" \
   --parameters Operation=rollback,ConfirmRollback=yes --query Command.CommandId --output text)
 aws ssm wait command-executed --command-id "$command" --instance-id "$instance"   # 실패하면 0 이 아닌 값으로 끝남

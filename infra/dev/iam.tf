@@ -128,8 +128,8 @@ resource "aws_iam_role" "deploy" {
           "token.actions.githubusercontent.com:sub" = [
             "${var.github_oidc_subject_prefix}:ref:refs/heads/main",
             "repo:${var.github_repository}:ref:refs/heads/main",
-            "${var.github_oidc_subject_prefix}:environment:${var.github_rollback_environment}",
-            "repo:${var.github_repository}:environment:${var.github_rollback_environment}",
+            "${var.github_oidc_subject_prefix}:environment:production",
+            "repo:${var.github_repository}:environment:production",
           ]
         }
       }

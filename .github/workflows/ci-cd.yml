@@ -13,6 +13,8 @@ permissions:
 concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'team2-main-release' || format('team2-ci-{0}', github.run_id) }}
   cancel-in-progress: false
+  # 기본(single)은 대기 중인 실행을 새 실행으로 바꿔 취소한다. 대기 중인 롤백 · 배포를 순서대로 돌린다.
+  queue: max
 
 jobs:
   app-ci:

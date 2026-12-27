@@ -68,16 +68,6 @@ variable "github_oidc_subject_prefix" {
   }
 }
 
-variable "github_rollback_environment" {
-  description = "롤백 workflow 가 쓰는 GitHub environment. 승인자를 지정해 둔다."
-  type        = string
-  default     = "production"
-  validation {
-    condition     = can(regex("^[A-Za-z0-9_.-]+$", var.github_rollback_environment))
-    error_message = "github_rollback_environment는 영문 · 숫자 · _ . - 만 씁니다."
-  }
-}
-
 variable "github_repository" {
   type    = string
   default = "depromeet/19th-team2-server"

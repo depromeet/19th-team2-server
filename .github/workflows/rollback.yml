@@ -19,6 +19,7 @@ permissions:
 concurrency:
   group: team2-main-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   rollback:
@@ -35,6 +36,7 @@ jobs:
       DEV_ARTIFACT_BUCKET: ${{ vars.DEV_ARTIFACT_BUCKET }}
       DEV_SSM_DOCUMENT_NAME: ${{ vars.DEV_SSM_DOCUMENT_NAME }}
       DEV_API_URL: ${{ vars.DEV_API_URL }}
+      DEV_DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN }}
       DEV_INSTANCE_NAME: team2-dev-app
       ROLLBACK_VERSION: ${{ inputs.version }}
       ROLLBACK_DB_CONFIRMED: ${{ inputs.db_compatible }}
@@ -45,10 +47,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+      - name: Reject missing rollback configuration
+        run: python3 scripts/deploy/rollback.py --check-config
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           aws-region: ${{ env.AWS_REGION }}
-          role-to-assume: ${{ vars.DEV_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ env.DEV_DEPLOY_ROLE_ARN }}
           role-session-name: team2-rollback-${{ github.run_id }}
       - name: Redeploy the release artifact and wait for health
         run: python3 scripts/deploy/rollback.py

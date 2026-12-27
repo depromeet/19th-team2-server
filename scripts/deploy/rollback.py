@@ -13,6 +13,24 @@ from dispatch import aws, send_deployment_command, wait_for_command, wait_for_ht
 
 VERSION = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 RELEASE_JAR = re.compile(r"releases/[0-9a-f]{40}/[0-9]+-[0-9]+/app\.jar")
+REQUIRED_CONFIGURATION = {
+    "AWS_REGION": r"[a-z]{2}(-[a-z]+)+-[0-9]",
+    "DEV_DEPLOY_ROLE_ARN": r"arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_-]+",
+    "DEV_ARTIFACT_BUCKET": r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]",
+    "DEV_SSM_DOCUMENT_NAME": r"[A-Za-z0-9_.-]{3,128}",
+    "DEV_API_URL": r"https://[A-Za-z0-9.-]+",
+    "DEV_INSTANCE_NAME": r"[A-Za-z0-9_.-]+",
+}
+# /readyz 가 생기기 전 릴리스는 /actuator/health 로만 응답한다.
+HEALTH_PATHS = ("/readyz", "/actuator/health")
+
+
+def check_configuration(values):
+    invalid = [name for name, pattern in REQUIRED_CONFIGURATION.items() if not re.fullmatch(pattern, values.get(name, ""))]
+    if invalid:
+        raise ValueError(
+            "Set the GitHub variables from `terraform -chdir=infra/dev output github_variables`: " + ", ".join(invalid)
+        )
 
 
 def release_commit(version):
@@ -62,6 +80,7 @@ def s3_copy(source, target):
 
 
 def main():
+    check_configuration(os.environ)
     if os.environ.get("GITHUB_REF") != "refs/heads/main":
         raise ValueError("Rollback is allowed only from main.")
     if os.environ.get("ROLLBACK_DB_CONFIRMED") != "true":
@@ -81,9 +100,7 @@ def main():
     command_id = send_deployment_command(instance_id, key, digest, sha)
     print(f"Rolling back to {version} ({sha}) on {instance_id}; SSM command: {command_id}", flush=True)
     wait_for_command(command_id, instance_id)
-    api_url = os.environ.get("DEV_API_URL", "")
-    if api_url:
-        wait_for_https(api_url)
+    wait_for_https(os.environ["DEV_API_URL"], paths=HEALTH_PATHS)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             summary.write(
@@ -94,6 +111,9 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        if sys.argv[1:] == ["--check-config"]:
+            check_configuration(os.environ)
+        else:
+            main()
     except (ValueError, RuntimeError, TimeoutError, OSError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
