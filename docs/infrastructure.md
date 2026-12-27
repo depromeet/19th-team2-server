@@ -116,7 +116,7 @@ RDS 관리 계정 비밀번호는 RDS의 관리형 기능을 통해 Secrets Mana
 
 | 위치                                | 역할                                                                                                                                     |
 |-------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------|
-| `.github/workflows/ci-cd.yml`       | `app-ci`: 앱 빌드·테스트·JAR 생성. `terraform-ci`: 정적 검증·mock 테스트. `terraform-infrastructure`: PR plan·main apply. `deploy-dev`: SSM 배포 |
+| `.github/workflows/ci-cd.yml`       | `app-ci`: 앱 빌드·테스트·JAR 생성. `terraform-ci`: 정적 검증·mock 테스트. `terraform-infrastructure`: PR plan·main apply. `deploy-dev`: SSM 배포. `github-release`: 배포 성공한 `Release vX.Y.Z` 커밋에 태그 · Release 생성 |
 | `scripts/infra/configure_terraform_roles.py` | AWS CLI로 Terraform plan/apply OIDC 역할과 권한을 검증 및 관리 |
 | `scripts/infra/prepare_ci.py`        | Terraform 입력 검증 및 Apply 출력값 전달 |
 | `scripts/deploy/validate_config.py` | OIDC 인증 전 배포 설정의 누락·placeholder 검사 |

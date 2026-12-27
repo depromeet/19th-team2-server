@@ -29,6 +29,7 @@ hotfix/15-token-expire ─┼─▶ develop ─▶ release/v1.0.0 ─▶ main
 - `App CI` · `Terraform and deployment checks`를 필수 검사로 등록합니다.
 - 같은 저장소의 `develop` · `main` 대상 PR은 Terraform의 실제 `plan`을 실행합니다. `develop` 병합 후에는 CI를 실행합니다.
 - `main` 병합 후에는 CI 통과 → Terraform plan · apply → SSM Run Command 배포 순서로 실행합니다. Apply 실패 시 배포하지 않습니다.
+- `Release vX.Y.Z` PR 의 머지 커밋이 배포까지 성공하면 `vX.Y.Z` 태그와 GitHub Release 를 만듭니다. 릴리스 노트는 자동 생성합니다. 이미 있는 버전이면 건너뜁니다.
 - Terraform plan 역할, apply 역할과 앱 배포 역할을 분리합니다. PR에는 리소스 조회와 State 잠금에 필요한 권한만 허용합니다.
 - Terraform·배포 파일의 구조와 설정값의 위치는 [인프라 구성](../infrastructure.md)을 참고합니다.
 
