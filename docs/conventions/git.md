@@ -21,7 +21,7 @@ hotfix/15-token-expire ─┼─▶ develop ─▶ release/v1.0.0 ─▶ main
 - 머지 방식은 대상 브랜치마다 다릅니다.
   - `feature` · `hotfix` → `develop`: **Create a merge commit**
   - `release` → `main`: **Squash and merge**
-- 운영 배포는 `develop` 에서 `release/vX.Y.Z` 를 따서 `main` 으로 PR 을 올립니다.
+- 운영 배포는 `develop` 에서 `release/vX.Y.Z` 를 따서 `main` 으로 PR 을 올립니다. 버전 · 순서 · 실패 대응은 [릴리스](../release.md)를 봅니다.
 
 ## CI · 개발 배포
 
