@@ -18,6 +18,8 @@ import com.depromeet.team2.member.exception.MemberProfileNotFoundException
 import com.depromeet.team2.member.exception.MemberProfileRequiredException
 import com.depromeet.team2.member.repository.AvatarUploadRepository
 import com.depromeet.team2.member.repository.MemberProfileRepository
+import net.logstash.logback.argument.StructuredArguments.kv
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Propagation
@@ -37,6 +39,8 @@ class MemberProfileService(
     private val transactions: TransactionTemplate,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     @Transactional(readOnly = true)
     fun requireProfile(accountId: Long) {
         if (!profiles.existsById(accountId)) throw MemberProfileRequiredException
@@ -91,6 +95,7 @@ class MemberProfileService(
         val signed = avatarService.presignUpload(id, request)
         val completeBy = signed.expiresAt.plus(Duration.ofMinutes(10))
         uploads.insert(AvatarUpload(id, accountId, request.contentLength, request.checksumSha256, completeBy))
+        log.info("프로필 사진 업로드 URL 발급 완료 {} {}", kv("accountId", accountId), kv("uploadId", id))
         return AvatarUploadResponse(id, signed.url, signed.headers, signed.expiresAt, completeBy)
     }
 
@@ -124,7 +129,10 @@ class MemberProfileService(
                     response(profile)
                 },
             )
-        previousAvatarId?.let(avatarService::deleteUpload)
+        previousAvatarId?.let {
+            log.info("프로필 사진 업로드 확정 완료 {} {}", kv("accountId", accountId), kv("uploadId", uploadId))
+            avatarService.deleteUpload(it)
+        }
         return result
     }
 
