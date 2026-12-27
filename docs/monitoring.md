@@ -97,13 +97,17 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
 
 4. GitHub Variables 의 `TF_DEV_TFVARS` 에 `"enable_monitoring": true` 를 추가합니다. main 에 반영되면 EC2 가 교체되고 Alloy 가 함께 설치됩니다.
 
-5. 알림 룰을 적용합니다. 스택에서 **Editor** 역할의 서비스 계정 토큰을 만들어 실행합니다. 적용한 룰은 Grafana UI 에서 수정할 수 없고, 바꿀 때는 룰 파일을 고친 뒤 다시 실행합니다.
+5. 알림 룰과 [알림 채널](#알림-채널)을 적용합니다. 스택에서 **Editor** 역할의 서비스 계정 토큰을 만들어 실행합니다. Discord webhook 주소는 Parameter Store 에서 읽습니다. 적용한 룰 · 연락처 · 알림 정책은 Grafana UI 에서 수정할 수 없고, 바꿀 때는 룰 파일을 고친 뒤 다시 실행합니다.
 
    ```bash
    python3 scripts/monitoring/apply_grafana_alerts.py --dry-run   # 보낼 내용만 확인
+   DISCORD_WEBHOOK_URL=$(aws --profile team2-dev --region ap-northeast-2 ssm get-parameter --with-decryption \
+       --name /team2/dev/secrets/GRAFANA_DISCORD_WEBHOOK_URL --query Parameter.Value --output text) \
    GRAFANA_URL=https://<stack>.grafana.net GRAFANA_TOKEN=<서비스 계정 토큰> \
      python3 scripts/monitoring/apply_grafana_alerts.py
    ```
+
+   `DISCORD_WEBHOOK_URL` 없이 실행하면 룰만 바꾸고 연락처 · 알림 정책은 그대로 둡니다.
 
 6. 외부 health 체크를 적용합니다. 스택 Grafana 의 **Testing & synthetics → Synthetics** 를 처음 열면 초기화되고, **Config** 에서 API 주소와 Synthetic Monitoring 토큰을 확인할 수 있습니다.
 
@@ -163,14 +167,24 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
 
 ## 알림 채널
 
-알림 채널(Slack 또는 Discord)은 아직 정하지 않았습니다. 정하면 Grafana 에 연락처(contact point)를 만들고 알림 정책을 아래처럼 둡니다. 그전까지는 Grafana 기본 정책으로 갑니다.
+알림은 Discord 채널로 받습니다. 적용 스크립트가 Grafana 에 연락처 `pauz-discord` 를 만들고, 알림 정책 맨 앞에 `service=pauz` 알림을 이 연락처로 보내는 경로를 둡니다. 다른 경로와 기본 수신처는 그대로 둡니다. 설정은 `alert-rules.json` 의 `notification` 에 있습니다.
 
 | 등급 | 재알림 주기 |
 |---|---|
 | critical | 1시간 |
 | warning | 12시간 |
 
-같은 알림은 `alertname` 으로 묶습니다.
+같은 알림은 `alertname` 으로 묶습니다. 해결되면 해결 메시지도 보냅니다.
+
+webhook 주소는 비밀값이라 커밋하지 않고 Parameter Store 에 둡니다. Discord 채널의 **설정 → 연동 → 웹후크** 에서 만든 주소를 넣습니다.
+
+```bash
+read -rs DISCORD_WEBHOOK_URL && aws --profile team2-dev --region ap-northeast-2 ssm put-parameter \
+  --name /team2/dev/secrets/GRAFANA_DISCORD_WEBHOOK_URL --type SecureString \
+  --key-id alias/team2-dev-parameter-store --value "$DISCORD_WEBHOOK_URL" --overwrite; unset DISCORD_WEBHOOK_URL
+```
+
+webhook 을 다시 만들면 Parameter Store 값을 바꾸고 적용 스크립트를 다시 실행합니다.
 
 ## Grafana Cloud free 한도
 

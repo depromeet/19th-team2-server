@@ -102,6 +102,7 @@ AWS 배포 환경에서 애플리케이션 비밀값은 기본적으로 Paramete
 | `/team2/dev/secrets/APPLE_TOKEN_ENCRYPTION_KEY` | 저장하는 Apple refresh token 의 AES-256-GCM 암호화 키 (32바이트 Base64, `openssl rand -base64 32`). 다른 값과 달리 한 번 정하면 바꾸지 않습니다. 바꾸면 이미 저장된 토큰을 복호화하지 못해 그 사용자들은 탈퇴 때 Apple revoke 가 건너뛰어집니다. 바꿔야 하면 기존 토큰을 새 키로 다시 암호화한 뒤 교체합니다 | 필수 |
 | `/team2/dev/secrets/AVATAR_SIGNING_KEY` | RSA-2048 PKCS#8 DER 개인 키의 Base64 값 | 아바타 업로드 활성화 전 |
 | `/team2/dev/secrets/GRAFANA_CLOUD_TOKEN` | Grafana Cloud access policy 토큰(`metrics:write`·`logs:write`·`traces:write`). Alloy 가 시작할 때 읽습니다. 주소·사용자 ID 도 같은 경로의 `GRAFANA_CLOUD_*` SecureString 파라미터([모니터링](monitoring.md#서버-설정-terraform)) | 모니터링 활성화 전 |
+| `/team2/dev/secrets/GRAFANA_DISCORD_WEBHOOK_URL` | 모니터링 알림을 받을 Discord 채널 webhook 주소. Terraform 이 만들지 않고 EC2 도 읽지 않으며, 알림 적용 스크립트를 실행할 때만 씁니다([알림 채널](monitoring.md#알림-채널)) | 알림 적용 전 |
 
 기존 사진 서명 키의 경로를 유지하려면 `avatar_signing_key_parameter`에 해당 경로를 지정합니다. IAM 권한, 시작 설정, 사진 저장소 출력에는 같은 경로를 사용합니다.
 

@@ -3,8 +3,10 @@
 
 Uses the Grafana alerting provisioning API, so rules applied here are read-only in the Grafana UI.
 Change the JSON file and run this script again instead of editing rules in the UI.
+With DISCORD_WEBHOOK_URL it also creates the Discord contact point and routes service=pauz alerts to it.
 
   GRAFANA_URL=https://<stack>.grafana.net GRAFANA_TOKEN=<service account token> \\
+    [DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...] \\
     python3 scripts/monitoring/apply_grafana_alerts.py [--dry-run]
 """
 
@@ -26,6 +28,8 @@ DATASOURCES = {
 SEVERITIES = {"critical", "warning"}
 NO_DATA_STATES = {"OK", "Alerting", "NoData"}
 QUERY_RANGE_SECONDS = 600
+SERVICE_MATCHER = ["service", "=", "pauz"]
+DISCORD_WEBHOOK = re.compile(r"https://(discord\.com|discordapp\.com)/api/webhooks/[0-9]+/[A-Za-z0-9_-]+")
 
 
 def duration_seconds(value):
@@ -95,6 +99,35 @@ def build_groups(definition):
     ]
 
 
+def build_contact_point(notification, webhook_url):
+    if not DISCORD_WEBHOOK.fullmatch(webhook_url):
+        raise ValueError("DISCORD_WEBHOOK_URL must be a Discord webhook URL.")
+    name = notification["contactPoint"]
+    return {"uid": name, "name": name, "type": "discord", "settings": {"url": webhook_url}, "disableResolveMessage": False}
+
+
+def build_route(notification):
+    intervals = notification["repeatInterval"]
+    if set(intervals) != SEVERITIES:
+        raise ValueError("repeatInterval must cover every severity.")
+    for value in intervals.values():
+        duration_seconds(value)
+    return {
+        "receiver": notification["contactPoint"],
+        "object_matchers": [SERVICE_MATCHER],
+        "group_by": notification["groupBy"],
+        "routes": [
+            {"object_matchers": [["severity", "=", severity]], "repeat_interval": intervals[severity]}
+            for severity in sorted(SEVERITIES)
+        ],
+    }
+
+
+def with_route(policy, route):
+    others = [child for child in policy.get("routes") or [] if SERVICE_MATCHER not in (child.get("object_matchers") or [])]
+    return {**policy, "routes": [route, *others]}
+
+
 def request(base_url, token, method, path, body=None):
     data = None if body is None else json.dumps(body).encode()
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"}
@@ -117,8 +150,11 @@ def main():
     arguments = parser.parse_args()
     definition = json.loads(RULES_FILE.read_text(encoding="utf-8"))
     groups = build_groups(definition)
+    route = build_route(definition["notification"])
+    webhook_url = os.environ.get("DISCORD_WEBHOOK_URL", "")
+    contact_point = build_contact_point(definition["notification"], webhook_url) if webhook_url else None
     if arguments.dry_run:
-        print(json.dumps(groups, ensure_ascii=False, indent=2))
+        print(json.dumps({"groups": groups, "route": route}, ensure_ascii=False, indent=2))
         return
     base_url, token = os.environ.get("GRAFANA_URL", ""), os.environ.get("GRAFANA_TOKEN", "")
     if not re.fullmatch(r"https://[a-z0-9-]+\.grafana\.net/?", base_url) or not token:
@@ -129,6 +165,18 @@ def main():
         path = f"/api/v1/provisioning/folder/{quote(folder['uid'])}/rule-groups/{quote(group['title'])}"
         request(base_url, token, "PUT", path, group)
         print(f"Applied {group['title']}: {len(group['rules'])} rules")
+    if contact_point is None:
+        print("DISCORD_WEBHOOK_URL is not set, so the contact point and notification policy are unchanged.")
+        return
+    try:
+        request(base_url, token, "PUT", f"/api/v1/provisioning/contact-points/{quote(contact_point['uid'])}", contact_point)
+    except HTTPError as error:
+        if error.code not in (400, 404):
+            raise
+        request(base_url, token, "POST", "/api/v1/provisioning/contact-points", contact_point)
+    policy = request(base_url, token, "GET", "/api/v1/provisioning/policies")
+    request(base_url, token, "PUT", "/api/v1/provisioning/policies", with_route(policy, route))
+    print(f"Routed service=pauz alerts to {contact_point['name']}")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,14 @@
     "uid": "pauz",
     "title": "PAUZ"
   },
+  "notification": {
+    "contactPoint": "pauz-discord",
+    "groupBy": ["alertname"],
+    "repeatInterval": {
+      "critical": "1h",
+      "warning": "12h"
+    }
+  },
   "groups": [
     {
       "name": "pauz-infra",

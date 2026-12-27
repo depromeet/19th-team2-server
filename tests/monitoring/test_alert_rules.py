@@ -60,6 +60,30 @@ class AlertRulesTest(unittest.TestCase):
                 alerts.main()
             call.assert_not_called()
 
+    def test_pauz_alerts_route_to_discord_with_repeat_interval_by_severity(self):
+        route = alerts.build_route(self.definition["notification"])
+        self.assertEqual(route["receiver"], "pauz-discord")
+        self.assertEqual(route["object_matchers"], [["service", "=", "pauz"]])
+        repeat = {child["object_matchers"][0][2]: child["repeat_interval"] for child in route["routes"]}
+        self.assertEqual(repeat, {"critical": "1h", "warning": "12h"})
+
+    def test_policy_keeps_other_routes_and_replaces_only_the_pauz_route(self):
+        route = alerts.build_route(self.definition["notification"])
+        other = {"receiver": "email", "object_matchers": [["team", "=", "ops"]]}
+        old = {"receiver": "old", "object_matchers": [["service", "=", "pauz"]]}
+        policy = alerts.with_route({"receiver": "grafana-default-email", "routes": [old, other]}, route)
+        self.assertEqual(policy["receiver"], "grafana-default-email")
+        self.assertEqual(policy["routes"], [route, other])
+        self.assertEqual(alerts.with_route({"receiver": "grafana-default-email"}, route)["routes"], [route])
+
+    def test_contact_point_accepts_only_discord_webhooks(self):
+        notification = self.definition["notification"]
+        point = alerts.build_contact_point(notification, "https://discord.com/api/webhooks/123/abc_DEF-1")
+        self.assertEqual((point["uid"], point["type"]), ("pauz-discord", "discord"))
+        for url in ("http://discord.com/api/webhooks/1/a", "https://example.com/api/webhooks/1/a", "REPLACE_ME"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                alerts.build_contact_point(notification, url)
+
 
 if __name__ == "__main__":
     unittest.main()
