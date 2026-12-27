@@ -91,7 +91,15 @@ jobs:
       - name: Check deployment scripts
         run: |
           bash -n scripts/deploy/server-deploy.sh
+          bash -n infra/templates/team2-alloy-start.sh
+          bash -n infra/templates/team2-alloy-install.sh
           python3 -m unittest discover -s tests/deploy -v
+      - name: Check monitoring configuration
+        run: |
+          python3 -m unittest discover -s tests/monitoring -v
+          alloy_version=$(sed -n '/variable "alloy_version"/,/^}/s/.*default *= *"\(.*\)"/\1/p' infra/dev/variables.tf)
+          docker run --rm -v "$PWD/infra/templates/config.alloy:/etc/alloy/config.alloy:ro" \
+            "grafana/alloy:v$alloy_version" validate /etc/alloy/config.alloy
 
   terraform-infrastructure:
     name: Terraform Plan and Apply

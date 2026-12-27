@@ -269,6 +269,17 @@ class ServerStartTest(unittest.TestCase):
             for name, value in self.avatar_config.items():
                 self.assertEqual(jvm_environment[name], value)
 
+    def test_traces_are_exported_only_when_monitoring_is_enabled(self):
+        config = {"frontend_origin": "https://front.test"}
+        self.assertNotIn("management", launcher.application_settings(config))
+        self.assertNotIn("management", launcher.application_settings({**config, "monitoring_enabled": False}))
+        management = launcher.application_settings({**config, "monitoring_enabled": True})["management"]
+        self.assertTrue(management["tracing"]["export"]["otlp"]["enabled"])
+        self.assertEqual(
+            management["opentelemetry"]["tracing"]["export"]["otlp"]["endpoint"],
+            "http://127.0.0.1:4318/v1/traces",
+        )
+
     def test_disabled_avatar_configuration_does_not_require_other_parameters(self):
         result = SimpleNamespace(stdout=json.dumps({"Parameters": [
             {"Name": "/team2/dev/AVATAR_UPLOADS_ENABLED", "Type": "String", "Value": "false"}

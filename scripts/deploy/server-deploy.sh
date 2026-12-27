@@ -79,8 +79,10 @@ PY
 
 healthy() {
   local response
-  response=$(curl --fail --silent --show-error --max-time 5 \
-    http://127.0.0.1:8080/actuator/health) || return 1
+  # Releases built before /readyz only expose /actuator/health on 8080; keep them deployable for rollback.
+  response=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8080/readyz) ||
+    response=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8080/actuator/health) ||
+    return 1
   printf '%s' "$response" | python3 -c \
     'import json,sys; sys.exit(0 if json.load(sys.stdin).get("status") == "UP" else 1)'
 }

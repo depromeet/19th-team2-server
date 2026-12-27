@@ -20,11 +20,15 @@ infra/
 │   ├── storage.tf              # JAR 배포용 S3와 암호화·버전 관리·접근 정책
 │   ├── avatar.tf               # 선택적 프로필 사진용 S3·CloudFront·서명 공개 키·캐시 정책
 │   ├── parameters.tf           # 앱의 비밀값 경로·KMS 키와 아바타 설정용 String 파라미터
+│   ├── monitoring.tf           # 선택적 Alloy 가 읽는 Grafana Cloud 파라미터 이름·권한
 │   ├── iam.tf                  # EC2 실행 역할·GitHub OIDC provider·배포 역할
 │   └── tests/dev.tftest.hcl     # 네트워크·DB·OIDC·HTTPS placeholder 검증
 └── templates/
-    ├── user-data.sh.tftpl      # EC2 최초 부팅: Temurin·SSM Agent·스크립트·Caddy 설치
-    └── team2-server.service    # 앱 프로세스의 systemd 실행·재시작·권한 설정
+    ├── user-data.sh.tftpl      # EC2 최초 부팅: Temurin·SSM Agent·스크립트·스왑·Caddy·Alloy 설치
+    ├── team2-server.service    # 앱 프로세스의 systemd 실행·재시작·권한 설정
+    ├── config.alloy            # Alloy 수집 설정: 앱 지표·journald 로그·OTLP trace → Grafana Cloud (서버의 /etc/alloy/team2.alloy)
+    ├── team2-alloy-install.sh  # 부팅과 분리된 Alloy 설치. team2-alloy-install 서비스가 성공할 때까지 재시도
+    └── team2-alloy-start.sh    # Alloy 시작 시 Grafana Cloud 주소·토큰을 Parameter Store에서 읽어 전달
 ```
 
 `bootstrap`과 `dev`는 모두 AWS 리소스를 정의합니다. State 저장소를 서비스 인프라보다 먼저 만들고 수명도 별도로 관리하기 위해 분리되어 있습니다.
@@ -52,7 +56,8 @@ infra/
 | RDS      | PostgreSQL 18.x, Single-AZ, 암호화된 gp3, DB 이름 `team2`. 백업 1일(무료 플랜 상한, 입력값으로 변경 가능)·삭제 보호·최종 스냅샷 사용, 자동 마이너 업그레이드 비활성화. 버전·클래스·용량·백업 보관 기간은 입력값으로 지정 |
 | DB 인증  | RDS가 관리 계정 비밀번호를 생성해 Secrets Manager에 저장. 자동 회전 비활성화. 앱 시작마다 조회해 환경 변수로 전달하고 `team2` 사용자로 JVM 실행                           |
 | 앱 비밀값 | Parameter Store의 환경별 `SecureString` 사용. 전용 KMS 키로 암호화하고 EC2 실행 역할에 지정한 파라미터의 조회·복호화 권한 부여 |
-| HTTPS·앱 | `enable_https=true`일 때 Caddy가 인증서를 관리하고 `127.0.0.1:8080`으로 프록시. Spring은 `prod` 프로필을 사용하며 프론트 origin은 `SPRING_APPLICATION_JSON`으로 주입      |
+| HTTPS·앱 | `enable_https=true`일 때 Caddy가 인증서를 관리하고 `127.0.0.1:8080`으로 프록시. Spring은 `prod` 프로필을 사용하며 프론트 origin은 `SPRING_APPLICATION_JSON`으로 주입. actuator는 `127.0.0.1:9100`에서만 열고 health 체크는 메인 포트의 `/readyz`를 사용      |
+| 모니터링 | 1GB 스왑 파일(`swap_size_mib`). `enable_monitoring=true`일 때 Grafana Alloy가 앱 지표·로그·trace를 Grafana Cloud로 push. [모니터링](monitoring.md) |
 | S3       | State용 버킷과 배포 JAR용 버킷 분리. 모두 비공개·암호화·버전 관리·TLS 접근 정책 적용. State 버킷에는 `prevent_destroy` 적용. 프로필 사진 업로드 활성화 시 비공개·SSE-S3·TLS 전용 사진 버킷 별도 생성 |
 | CloudFront | 프로필 사진 업로드 활성화 시 OAC, 신뢰 키 그룹 및 최대 TTL 900초 캐시 정책 적용. 조회에는 서명 URL 사용, 업로드는 S3 Presigned PUT 사용 |
 | IAM·SSM  | GitHub는 OIDC 임시 권한으로 배포용 S3·SSM에 접근. 저장소 OIDC 설정이 불변 subject 라 배포 역할은 `repo:depromeet@{조직 ID}/19th-team2-server@{저장소 ID}:ref:refs/heads/main`(`github_oidc_subject_prefix`)을 허용합니다. EC2는 IAM 역할로 JAR·DB 비밀번호·앱 비밀값 조회 및 활성화된 사진 버킷의 업로드 접두사·SSM 서명 키 파라미터 접근. 개발자 접속은 Session Manager, 배포는 Run Command 사용. SSH 키·22번 포트 미사용  |
@@ -96,6 +101,7 @@ AWS 배포 환경에서 애플리케이션 비밀값은 기본적으로 Paramete
 | `/team2/dev/secrets/APPLE_PRIVATE_KEY` | Sign in with Apple `.p8` 파일 내용 (`file://AuthKey_XXXX.p8`) | 필수 |
 | `/team2/dev/secrets/APPLE_TOKEN_ENCRYPTION_KEY` | 저장하는 Apple refresh token 의 AES-256-GCM 암호화 키 (32바이트 Base64, `openssl rand -base64 32`). 다른 값과 달리 한 번 정하면 바꾸지 않습니다. 바꾸면 이미 저장된 토큰을 복호화하지 못해 그 사용자들은 탈퇴 때 Apple revoke 가 건너뛰어집니다. 바꿔야 하면 기존 토큰을 새 키로 다시 암호화한 뒤 교체합니다 | 필수 |
 | `/team2/dev/secrets/AVATAR_SIGNING_KEY` | RSA-2048 PKCS#8 DER 개인 키의 Base64 값 | 아바타 업로드 활성화 전 |
+| `/team2/dev/secrets/GRAFANA_CLOUD_TOKEN` | Grafana Cloud access policy 토큰(`metrics:write`·`logs:write`·`traces:write`). Alloy 가 시작할 때 읽습니다. 주소·사용자 ID 도 같은 경로의 `GRAFANA_CLOUD_*` SecureString 파라미터([모니터링](monitoring.md#서버-설정-terraform)) | 모니터링 활성화 전 |
 
 기존 사진 서명 키의 경로를 유지하려면 `avatar_signing_key_parameter`에 해당 경로를 지정합니다. IAM 권한, 시작 설정, 사진 저장소 출력에는 같은 경로를 사용합니다.
 
@@ -114,11 +120,14 @@ RDS 관리 계정 비밀번호는 RDS의 관리형 기능을 통해 Secrets Mana
 | `scripts/infra/configure_terraform_roles.py` | AWS CLI로 Terraform plan/apply OIDC 역할과 권한을 검증 및 관리 |
 | `scripts/infra/prepare_ci.py`        | Terraform 입력 검증 및 Apply 출력값 전달 |
 | `scripts/deploy/validate_config.py` | OIDC 인증 전 배포 설정의 누락·placeholder 검사 |
-| `scripts/deploy/dispatch.py`        | JAR 체크섬·AWS 계정 검사, 최신 main 확인, S3 업로드·SSM 요청·health 확인 |
+| `scripts/deploy/dispatch.py`        | JAR 체크섬·AWS 계정 검사, 최신 main 확인, S3 업로드·SSM 요청·외부 `/readyz` 확인 |
+| `scripts/monitoring/apply_grafana_alerts.py` | `monitoring/grafana/alert-rules.json`의 알림 룰을 Grafana Cloud에 적용 |
+| `scripts/monitoring/apply_synthetic_checks.py` | `monitoring/grafana/synthetic-checks.json`의 외부 health 체크를 Grafana Cloud Synthetic Monitoring에 적용 |
 | `scripts/deploy/server-deploy.sh`   | EC2의 JAR 다운로드·검증·교체·재시작·성공 이력 관리·명시적 복구. 파일 잠금으로 중복 실행 방지                                             |
 | `scripts/deploy/server-start.py`    | 앱 시작 시 Secrets Manager·Parameter Store 조회, DB·JWT·CORS 설정 주입, 사용자 권한을 내린 뒤 JVM 실행                                                       |
 | `infra/*/tests`                     | 실제 AWS 리소스 생성 없이 Terraform의 네트워크·DB·권한·보호 정책 검사                                                                    |
 | `tests/deploy`                      | 배포 설정·체크섬·실패·복구·중복 실행 검사                                                                                                |
+| `tests/monitoring`                  | 알림 룰 파일 형식·NoData 처리·적용 스크립트 입력 검사. CI 는 `alloy validate` 로 Alloy 설정도 검사 |
 
 앱 배포 경로는 GitHub Actions → 배포용 S3 → SSM Run Command → EC2의 `server-deploy.sh` → systemd입니다.
 `develop`·`main` 대상 PR과 두 브랜치 push는 CI를 실행합니다. 원본 저장소의 PR에는 Terraform plan 역할을 부여해 실제 State 기준 변경 내역을 확인합니다.

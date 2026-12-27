@@ -101,7 +101,7 @@ def send_deployment_command(instance_id, release_key, digest, sha, timeout=300):
 def wait_for_https(base_url, attempts=12):
     for attempt in range(attempts):
         try:
-            with urlopen(base_url.rstrip("/") + "/actuator/health", timeout=10) as response:
+            with urlopen(base_url.rstrip("/") + "/readyz", timeout=10) as response:
                 if response.status == 200 and json.load(response).get("status") == "UP":
                     return
         except (HTTPError, URLError, TimeoutError, ValueError):

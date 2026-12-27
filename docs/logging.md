@@ -29,13 +29,14 @@
 | `endpoint` · `httpMethod` | `MdcContextFilter` (`global/logging`) | 요청 경로와 HTTP 메서드 |
 | `userId` | `UserIdMdcFilter` (`auth/config`) | JWT 인증을 통과한 요청의 계정 ID. 로그인 · 재발급처럼 인증 전 요청에는 없습니다 |
 
-- trace 는 모든 요청에서 만듭니다(`management.tracing.sampling.probability: 1.0`). 로그의 `traceId` 로 Grafana 에서 같은 trace 를 찾을 수 있습니다. trace 를 Grafana Cloud 로 내보내는 설정은 모니터링 구성에서 따로 합니다.
+- trace 는 모든 요청에서 만듭니다(`management.tracing.sampling.probability: 1.0`). 로그의 `traceId` 로 Grafana 에서 같은 trace 를 찾을 수 있습니다. trace 를 Grafana Cloud 로 내보내는 설정은 [모니터링](monitoring.md)을 봅니다.
 - `MdcContextFilter` 는 trace 를 여는 `ServerHttpObservationFilter` 바로 뒤, Spring Security 필터보다 앞에서 실행합니다. 그래서 인증 실패 · 예외 처리 로그에도 키가 붙습니다.
 - 트레이싱이 꺼져 있으면 `MdcContextFilter` 가 `traceId` 를 직접 만듭니다. 요청 헤더 `X-Trace-Id` 가 `[A-Za-z0-9_-]{1,64}` 형식이면 그 값, 아니면 새 32자리 hex 입니다.
 - Spring Security 관찰(`spring.security`)은 요청마다 구간이 여러 개 생겨 끕니다.
 - `UserIdMdcFilter` 는 보안 필터 체인 안에서 `BearerTokenAuthenticationFilter` 바로 뒤에 둡니다. 빈으로 등록하면 서블릿 필터로 한 번 더 걸리므로 `SecurityConfiguration` 에서만 만듭니다.
 - 앱이 `traceparent` 를 보내거나 응답의 `X-Trace-Id` 를 남기면 앱 로그와 서버 로그를 같은 값으로 찾을 수 있습니다.
-- 리소스 ID(미션 ID · 제한 ID 등)는 MDC 에 넣지 않습니다. 요청 단위 값은 `traceId` 로 묶입니다.
+- 리소스 ID(미션 ID · 제한 ID 등)는 MDC 키로 따로 넣지 않습니다. 요청 단위 값은 `traceId` 로 묶입니다.
+- `endpoint` 는 실제 요청 경로라 경로에 있는 ID 가 그대로 남고, 모니터링을 켜면 Grafana Cloud 로도 전송됩니다. 경로의 ID 는 비밀값이 아니어서 디버깅을 위해 그대로 둡니다. 경로에 토큰 · 개인정보가 들어가는 API 는 만들지 않습니다.
 
 ## 로그에 필드 추가하기
 
@@ -80,7 +81,7 @@ prod JSON 예시:
 
 - 시각은 UTC 입니다. `app` 은 `pauz-api` 로 고정하고, `env` 는 `APP_DEPLOYMENT_ENV` 값입니다.
 - 예외는 `stack_trace` 필드에 한 줄로 들어갑니다.
-- 앱은 stdout 으로만 씁니다. 서버에서는 systemd 가 journald 로 받습니다.
+- 앱은 stdout 으로만 씁니다. 서버에서는 systemd 가 journald 로 받고, Alloy 가 읽어 Grafana Cloud Loki 로 보냅니다. [모니터링](monitoring.md)
 
 ## 인증 로그
 
