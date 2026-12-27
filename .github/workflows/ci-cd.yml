@@ -193,6 +193,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
     env:
       AWS_REGION: ${{ needs.terraform-infrastructure.outputs.aws_region }}
       DEV_DEPLOY_ROLE_ARN: ${{ needs.terraform-infrastructure.outputs.deploy_role_arn }}
@@ -220,6 +222,7 @@ jobs:
           name: app-${{ github.sha }}
           path: artifact
       - name: Deploy and wait for EC2 and application health
+        id: deploy
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/deploy/dispatch.py
@@ -227,7 +230,9 @@ jobs:
   github-release:
     name: GitHub Release
     needs: deploy-dev
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+      needs.deploy-dev.outputs.deployed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -249,11 +254,20 @@ jobs:
             echo "$version already exists."
             exit 0
           fi
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$version" \
+            --jq ".[] | select(.ref == \"refs/tags/$version\") | .ref")
+          if [ -n "$tag" ]; then
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$version" --jq .sha)
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $version points to $tagged, not the deployed commit $GITHUB_SHA."
+              exit 1
+            fi
+          fi
           pr=$(printf '%s\n' "$title" | sed -nE 's/.* \(#([0-9]+)\)$/\1/p')
           included=""
           if [ -n "$pr" ]; then
-            included=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json body --jq .body | tr -d '\r' |
-              grep -E '^- #[0-9]+ ' || true)
+            body=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            included=$(printf '%s\n' "$body" | tr -d '\r' | grep -E '^- #[0-9]+ ' || true)
           fi
           if [ -z "$included" ]; then
             gh release create "$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \

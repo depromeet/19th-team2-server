@@ -152,6 +152,9 @@ def main():
         wait_for_https(api_url)
     else:
         print("DNS is not configured: internal health passed; external HTTPS check is pending.")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write("deployed=true\n")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             summary.write(f"Deployment succeeded\n\n- Commit: `{sha}`\n- EC2: `{instance_id}`\n- SSM: `{command_id}`\n")

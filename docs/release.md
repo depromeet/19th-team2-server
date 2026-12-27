@@ -27,17 +27,38 @@ API 를 깨는지는 PR 제목만으로 알 수 없으니, 포함 PR 의 컨트�
 ## 실패했을 때
 
 - **CI · Terraform 실패:** 배포하지 않습니다. 원인을 고친 PR 을 `develop` 에 머지하고 PATCH 를 올려 다시 릴리스합니다.
-- **배포 health 실패:** 서버는 직전 성공 릴리스 기록을 남겨 둡니다. DB 마이그레이션이 이전 JAR 과 호환되는지 확인한 뒤 직전 JAR 로 되돌립니다.
+- **배포 health 실패 · 배포 후 장애:** 이전 Release 로 되돌립니다. [롤백](#롤백)을 봅니다.
+- **GitHub Release 만 실패:** 배포는 끝난 상태입니다. 같은 버전 태그가 다른 커밋에 있으면 Release 를 만들지 않고 실패하니, 태그를 확인합니다. `gh release create vX.Y.Z --target <main 머지 커밋> --title vX.Y.Z --notes-file <노트>` 로 만듭니다.
 
-  ```bash
-  instance=$(aws --profile team2-dev --region ap-northeast-2 ec2 describe-instances \
-    --filters Name=tag:Name,Values=team2-dev-app Name=instance-state-name,Values=running \
-    --query 'Reservations[].Instances[].InstanceId' --output text)
-  aws --profile team2-dev --region ap-northeast-2 ssm send-command --document-name team2-dev-deploy \
-    --instance-ids "$instance" --parameters Operation=rollback,ConfirmRollback=yes
-  ```
+## 롤백
 
-- **GitHub Release 만 실패:** 배포는 끝난 상태입니다. `gh release create vX.Y.Z --target <main 머지 커밋> --title vX.Y.Z --notes-file <노트>` 로 만듭니다.
+지금까지 배포한 JAR 은 S3 배포 버킷(`releases/<커밋>/<실행>/app.jar`)에 남아 있습니다. 롤백은 Release 버전의 JAR 을 지금 EC2 에 다시 배포합니다. EC2 가 교체된 뒤에도 됩니다. 인프라(Terraform)는 되돌리지 않습니다.
+
+1. 되돌릴 버전과 지금 버전 사이에 들어간 Flyway 마이그레이션을 확인합니다. 마이그레이션은 되돌려지지 않으므로, 컬럼 삭제 · 이름 변경처럼 이전 JAR 이 못 읽는 변경이 있으면 롤백하지 말고 hotfix 로 고칩니다. 컬럼 · 테이블 추가만 있으면 보통 괜찮습니다.
+2. 실행합니다. Actions → **Rollback** → Run workflow (branch `main`, 버전 입력, DB 호환 체크) 또는:
+
+   ```bash
+   gh workflow run rollback.yml --ref main -f version=v1.0.0 -f db_compatible=true
+   ```
+
+3. `production` environment 승인자가 승인하면 진행합니다. 승인자는 레포 **Settings → Environments → production** 에서 정합니다. 실행한 사람이 직접 승인할 수 있습니다.
+4. workflow 가 SSM 실행 결과와 `/readyz` 200 을 확인합니다. 실패하면 workflow 가 실패로 끝납니다.
+
+롤백 workflow 를 쓸 수 없을 때(GitHub 장애 등)는 AWS 관리자 권한으로 같은 EC2 의 직전 성공 릴리스로 되돌릴 수 있습니다. EC2 가 교체된 직후에는 직전 릴리스가 없어 이 방법이 실패합니다.
+
+```bash
+export AWS_PROFILE=team2-dev AWS_REGION=ap-northeast-2
+instance=$(aws ec2 describe-instances --filters Name=tag:Name,Values=team2-dev-app \
+  Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text)
+command=$(aws ssm send-command --document-name team2-dev-deploy --instance-ids "$instance" \
+  --parameters Operation=rollback,ConfirmRollback=yes --query Command.CommandId --output text)
+aws ssm wait command-executed --command-id "$command" --instance-id "$instance"   # 실패하면 0 이 아닌 값으로 끝남
+aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
+  --query '[Status,StandardErrorContent]' --output text
+curl -s -o /dev/null -w '%{http_code}\n' https://api.pauz.cloud/readyz   # 200 이어야 함
+```
+
+롤백은 응급처치입니다. 다음 main 배포가 최신 main 을 다시 배포하므로, 원인을 고친 hotfix 를 PATCH 릴리스로 내보냅니다.
 
 ## 급한 수정
 

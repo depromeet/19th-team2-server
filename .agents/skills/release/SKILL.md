@@ -45,14 +45,15 @@ gh run view "$run" --log | grep -E 'Plan:|must be replaced|will be destroyed|for
 
 ## 4. 머지 후 확인
 
-머지는 사람이 합니다. 머지했다고 하면:
+머지는 사람이 합니다. 머지했다고 하면 그 Release PR 의 머지 커밋으로 실행을 고릅니다. 그 사이 main 에 다른 커밋이 들어와도 섞이지 않습니다.
 
 ```bash
-run=$(gh run list --branch main --limit 1 --json databaseId --jq '.[0].databaseId')
+sha=$(gh pr view <PR> --json mergeCommit --jq .mergeCommit.oid)
+run=$(gh run list --workflow ci-cd.yml --event push --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId')
 gh run watch "$run" --exit-status
 gh run view "$run" --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
 curl -s -o /dev/null -w '%{http_code}\n' https://api.pauz.cloud/readyz
 gh release view vX.Y.Z
 ```
 
-실패하면 `docs/release.md` 의 "실패했을 때" 를 따르고, 롤백은 사람이 확인한 뒤에만 실행합니다.
+실패하면 `docs/release.md` 의 "실패했을 때" 를 따릅니다. 롤백 workflow 는 사람이 DB 호환을 확인하고 실행 · 승인합니다. 에이전트가 대신 실행하지 않습니다.

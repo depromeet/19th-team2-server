@@ -1,0 +1,54 @@
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 되돌릴 Release 버전 (예 v1.0.0)
+        required: true
+        type: string
+      db_compatible:
+        description: 이 버전이 지금 DB 스키마로 동작하는지 확인했습니다
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: team2-main-release
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Roll back to a release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-northeast-2' }}
+      DEV_ARTIFACT_BUCKET: ${{ vars.DEV_ARTIFACT_BUCKET }}
+      DEV_SSM_DOCUMENT_NAME: ${{ vars.DEV_SSM_DOCUMENT_NAME }}
+      DEV_API_URL: ${{ vars.DEV_API_URL }}
+      DEV_INSTANCE_NAME: team2-dev-app
+      ROLLBACK_VERSION: ${{ inputs.version }}
+      ROLLBACK_DB_CONFIRMED: ${{ inputs.db_compatible }}
+      AWS_MAX_ATTEMPTS: '3'
+      AWS_RETRY_MODE: standard
+      AWS_PAGER: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.DEV_DEPLOY_ROLE_ARN }}
+          role-session-name: team2-rollback-${{ github.run_id }}
+      - name: Redeploy the release artifact and wait for health
+        run: python3 scripts/deploy/rollback.py
