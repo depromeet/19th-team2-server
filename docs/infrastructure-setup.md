@@ -375,7 +375,17 @@ python3 scripts/infra/configure_terraform_roles.py \
 
 AWS Access Key·DB 비밀번호·SSH 키·서명 개인 키는 GitHub Variables에 넣지 않습니다. 이미 구축한 환경이라면 기존 설정과 State가 일치하는지 먼저 plan의 변경 내역을 확인합니다. `TF_DEV_TFVARS`에는 `aws_account_id`와 필요한 입력을 포함하고 `existing_github_oidc_provider_arn`은 기존 State의 provider 관리 여부에 맞춥니다.
 
-원본 저장소의 develop/main 대상 PR에서 실제 Terraform plan을 확인합니다. `main` 병합 후 CI가 통과하면 Terraform apply와 앱 배포가 연속 실행됩니다. 수동 실행은 **Run workflow → main**에서 가능합니다. Apply 이후 EC2 ID, 배포 역할, 버킷, SSM 문서와 API URL은 Terraform의 `github_variables` 출력에서 전달되므로 별도 갱신이 필요 없습니다.
+원본 저장소의 develop/main 대상 PR에서 실제 Terraform plan을 확인합니다. `main` 병합 후 CI가 통과하면 Terraform apply와 앱 배포가 연속 실행됩니다. 수동 실행은 **Run workflow → main**에서 가능합니다. Apply 이후 EC2 ID, 배포 역할, 버킷, SSM 문서와 API URL은 Terraform의 `github_variables` 출력에서 전달되므로 배포에는 별도 갱신이 필요 없습니다.
+
+롤백 workflow 는 Terraform 을 실행하지 않으므로 같은 값을 GitHub Variables 에서 읽습니다. 첫 apply 후 출력값으로 `DEV_DEPLOY_ROLE_ARN` · `DEV_ARTIFACT_BUCKET` · `DEV_SSM_DOCUMENT_NAME` · `DEV_API_URL` 을 등록하고, 이 값이 바뀌는 인프라 변경 뒤에는 다시 맞춥니다. EC2 는 태그로 찾으므로 `DEV_EC2_INSTANCE_ID` 는 필요 없습니다.
+
+```bash
+terraform -chdir=infra/dev output -json github_variables > /tmp/team2-github-variables.json
+for name in DEV_DEPLOY_ROLE_ARN DEV_ARTIFACT_BUCKET DEV_SSM_DOCUMENT_NAME DEV_API_URL; do
+  gh variable set "$name" --body "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' /tmp/team2-github-variables.json "$name")"
+done
+rm /tmp/team2-github-variables.json
+```
 
 Actions에서 `App CI`·`Terraform and deployment checks`·`Terraform Plan and Apply`·`Deploy via SSM`의 성공을 확인합니다.
 배포 성공에는 EC2 내부 health 확인이 포함됩니다. 브랜치 보호의 필수 검사에는 `App CI`와 `Terraform and deployment checks`를 등록합니다.

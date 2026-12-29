@@ -60,7 +60,7 @@ infra/
 | 모니터링 | 1GB 스왑 파일(`swap_size_mib`). `enable_monitoring=true`일 때 Grafana Alloy가 앱 지표·로그·trace를 Grafana Cloud로 push. [모니터링](monitoring.md) |
 | S3       | State용 버킷과 배포 JAR용 버킷 분리. 모두 비공개·암호화·버전 관리·TLS 접근 정책 적용. State 버킷에는 `prevent_destroy` 적용. 프로필 사진 업로드 활성화 시 비공개·SSE-S3·TLS 전용 사진 버킷 별도 생성 |
 | CloudFront | 프로필 사진 업로드 활성화 시 OAC, 신뢰 키 그룹 및 최대 TTL 900초 캐시 정책 적용. 조회에는 서명 URL 사용, 업로드는 S3 Presigned PUT 사용 |
-| IAM·SSM  | GitHub는 OIDC 임시 권한으로 배포용 S3·SSM에 접근. 저장소 OIDC 설정이 불변 subject 라 배포 역할은 `repo:depromeet@{조직 ID}/19th-team2-server@{저장소 ID}:ref:refs/heads/main`(`github_oidc_subject_prefix`)을 허용합니다. EC2는 IAM 역할로 JAR·DB 비밀번호·앱 비밀값 조회 및 활성화된 사진 버킷의 업로드 접두사·SSM 서명 키 파라미터 접근. 개발자 접속은 Session Manager, 배포는 Run Command 사용. SSH 키·22번 포트 미사용  |
+| IAM·SSM  | GitHub는 OIDC 임시 권한으로 배포용 S3·SSM에 접근. 저장소 OIDC 설정이 불변 subject 라 배포 역할은 `repo:depromeet@{조직 ID}/19th-team2-server@{저장소 ID}:ref:refs/heads/main`(`github_oidc_subject_prefix`)을 허용합니다. 롤백 workflow 를 위해 승인이 필요한 `production` environment 의 subject(`…:environment:production`, 이름은 `rollback.yml` 과 같게 고정)도 허용하고, 배포 역할은 이전 JAR 을 찾도록 `releases/` 읽기 · 목록과 EC2 조회 권한을 가집니다. EC2는 IAM 역할로 JAR·DB 비밀번호·앱 비밀값 조회 및 활성화된 사진 버킷의 업로드 접두사·SSM 서명 키 파라미터 접근. 개발자 접속은 Session Manager, 배포는 Run Command 사용. SSH 키·22번 포트 미사용  |
 
 State는 같은 버킷의 `bootstrap/terraform.tfstate`와 `dev/terraform.tfstate`로 분리하고 S3 `use_lockfile`로 잠급니다.
 EC2·GitHub 배포 역할에는 State 접근 권한을 부여하지 않습니다. NAT Gateway·ALB·전용 SSM endpoint·DNS 레코드는 Terraform 관리 대상에 포함하지 않습니다.
@@ -116,11 +116,12 @@ RDS 관리 계정 비밀번호는 RDS의 관리형 기능을 통해 Secrets Mana
 
 | 위치                                | 역할                                                                                                                                     |
 |-------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------|
-| `.github/workflows/ci-cd.yml`       | `app-ci`: 앱 빌드·테스트·JAR 생성. `terraform-ci`: 정적 검증·mock 테스트. `terraform-infrastructure`: PR plan·main apply. `deploy-dev`: SSM 배포 |
+| `.github/workflows/ci-cd.yml`       | `app-ci`: 앱 빌드·테스트·JAR 생성. `terraform-ci`: 정적 검증·mock 테스트. `terraform-infrastructure`: PR plan·main apply. `deploy-dev`: SSM 배포. `github-release`: 배포 성공한 `Release vX.Y.Z` 커밋에 태그 · Release 생성 |
 | `scripts/infra/configure_terraform_roles.py` | AWS CLI로 Terraform plan/apply OIDC 역할과 권한을 검증 및 관리 |
 | `scripts/infra/prepare_ci.py`        | Terraform 입력 검증 및 Apply 출력값 전달 |
 | `scripts/deploy/validate_config.py` | OIDC 인증 전 배포 설정의 누락·placeholder 검사 |
 | `scripts/deploy/dispatch.py`        | JAR 체크섬·AWS 계정 검사, 최신 main 확인, S3 업로드·SSM 요청·외부 `/readyz` 확인 |
+| `.github/workflows/rollback.yml`, `scripts/deploy/rollback.py` | 승인된 `production` environment 에서 지정한 Release 의 JAR 을 S3 에서 찾아 지금 EC2 에 다시 배포 · health 확인 ([릴리스](release.md#롤백)) |
 | `scripts/monitoring/apply_grafana_alerts.py` | `monitoring/grafana/alert-rules.json`의 알림 룰을 Grafana Cloud에 적용 |
 | `scripts/monitoring/apply_synthetic_checks.py` | `monitoring/grafana/synthetic-checks.json`의 외부 health 체크를 Grafana Cloud Synthetic Monitoring에 적용 |
 | `scripts/deploy/server-deploy.sh`   | EC2의 JAR 다운로드·검증·교체·재시작·성공 이력 관리·명시적 복구. 파일 잠금으로 중복 실행 방지                                             |

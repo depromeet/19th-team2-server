@@ -98,14 +98,15 @@ def send_deployment_command(instance_id, release_key, digest, sha, timeout=300):
     raise TimeoutError(f"EC2 did not become available to SSM within {timeout}s: {instance_id}")
 
 
-def wait_for_https(base_url, attempts=12):
+def wait_for_https(base_url, attempts=12, paths=("/readyz",)):
     for attempt in range(attempts):
-        try:
-            with urlopen(base_url.rstrip("/") + "/readyz", timeout=10) as response:
-                if response.status == 200 and json.load(response).get("status") == "UP":
-                    return
-        except (HTTPError, URLError, TimeoutError, ValueError):
-            pass
+        for path in paths:
+            try:
+                with urlopen(base_url.rstrip("/") + path, timeout=10) as response:
+                    if response.status == 200 and json.load(response).get("status") == "UP":
+                        return
+            except (HTTPError, URLError, TimeoutError, ValueError):
+                pass
         if attempt + 1 < attempts:
             time.sleep(5)
     raise RuntimeError("HTTPS health check failed after deployment.")
@@ -152,6 +153,9 @@ def main():
         wait_for_https(api_url)
     else:
         print("DNS is not configured: internal health passed; external HTTPS check is pending.")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write("deployed=true\n")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             summary.write(f"Deployment succeeded\n\n- Commit: `{sha}`\n- EC2: `{instance_id}`\n- SSM: `{command_id}`\n")

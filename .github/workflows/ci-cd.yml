@@ -13,6 +13,8 @@ permissions:
 concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'team2-main-release' || format('team2-ci-{0}', github.run_id) }}
   cancel-in-progress: false
+  # 기본(single)은 대기 중인 실행을 새 실행으로 바꿔 취소한다. 대기 중인 롤백 · 배포를 순서대로 돌린다.
+  queue: max
 
 jobs:
   app-ci:
@@ -193,6 +195,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
     env:
       AWS_REGION: ${{ needs.terraform-infrastructure.outputs.aws_region }}
       DEV_DEPLOY_ROLE_ARN: ${{ needs.terraform-infrastructure.outputs.deploy_role_arn }}
@@ -220,6 +224,58 @@ jobs:
           name: app-${{ github.sha }}
           path: artifact
       - name: Deploy and wait for EC2 and application health
+        id: deploy
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/deploy/dispatch.py
+
+  github-release:
+    name: GitHub Release
+    needs: deploy-dev
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+      needs.deploy-dev.outputs.deployed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Create the release named by the merged release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          title=$(printf '%s\n' "$COMMIT_MESSAGE" | head -n 1)
+          version=$(printf '%s\n' "$title" | sed -nE 's/^Release (v[0-9]+\.[0-9]+\.[0-9]+)( \(#[0-9]+\))?$/\1/p')
+          if [ -z "$version" ]; then
+            echo "Not a release commit."
+            exit 0
+          fi
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$version already exists."
+            exit 0
+          fi
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$version" \
+            --jq ".[] | select(.ref == \"refs/tags/$version\") | .ref")
+          if [ -n "$tag" ]; then
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$version" --jq .sha)
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $version points to $tagged, not the deployed commit $GITHUB_SHA."
+              exit 1
+            fi
+          fi
+          pr=$(printf '%s\n' "$title" | sed -nE 's/.* \(#([0-9]+)\)$/\1/p')
+          included=""
+          if [ -n "$pr" ]; then
+            body=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            included=$(printf '%s\n' "$body" | tr -d '\r' | grep -E '^- #[0-9]+ ' || true)
+          fi
+          if [ -z "$included" ]; then
+            gh release create "$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$version" --generate-notes
+            exit 0
+          fi
+          printf 'Release PR: #%s\n\n## 포함 PR\n%s\n' "$pr" "$included" > release-notes.md
+          gh release create "$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$version" --notes-file release-notes.md

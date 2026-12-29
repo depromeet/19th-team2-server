@@ -127,10 +127,13 @@ class DispatchTest(unittest.TestCase):
             patch.object(dispatch, "aws", return_value={"Account": "123456789012"}) as aws_call,
             patch.object(dispatch.subprocess, "run"),
             patch.object(dispatch, "is_current_main", return_value=False),
+            tempfile.NamedTemporaryFile("r") as output,
         ):
+            os.environ["GITHUB_OUTPUT"] = output.name
             dispatch.main()
             self.assertEqual(aws_call.call_count, 1)
             self.assertEqual(aws_call.call_args.args, ("sts", "get-caller-identity"))
+            self.assertNotIn("deployed=true", output.read())
 
     def test_successful_apply_deploys_even_if_main_advances(self):
         sha = "a" * 40
@@ -152,8 +155,11 @@ class DispatchTest(unittest.TestCase):
             patch.object(dispatch, "is_current_main", return_value=False) as current_main,
             patch.object(dispatch, "send_deployment_command", return_value="command") as send,
             patch.object(dispatch, "wait_for_command") as wait,
+            tempfile.NamedTemporaryFile("r") as output,
         ):
+            os.environ["GITHUB_OUTPUT"] = output.name
             dispatch.main()
+            self.assertIn("deployed=true", output.read())
             current_main.assert_not_called()
             send.assert_called_once_with(values["DEV_EC2_INSTANCE_ID"], f"releases/{sha}/100-1", "b" * 64, sha)
             wait.assert_called_once_with("command", values["DEV_EC2_INSTANCE_ID"])

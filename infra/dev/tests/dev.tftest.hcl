@@ -55,8 +55,10 @@ run "private_database_and_no_ssh" {
     condition = toset(jsondecode(aws_iam_role.deploy.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == toset([
       "repo:depromeet@18240792/19th-team2-server@1453943813:ref:refs/heads/main",
       "repo:depromeet/19th-team2-server:ref:refs/heads/main",
+      "repo:depromeet@18240792/19th-team2-server@1453943813:environment:production",
+      "repo:depromeet/19th-team2-server:environment:production",
     ])
-    error_message = "PRs and non-main branches must not obtain the deployment role."
+    error_message = "Only main and the approved rollback environment may obtain the deployment role."
   }
   assert {
     condition     = !var.enable_https && jsondecode(aws_ssm_document.deploy.content).parameters.ReleaseKey.interpolationType == "ENV_VAR"

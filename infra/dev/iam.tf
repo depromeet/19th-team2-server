@@ -124,9 +124,12 @@ resource "aws_iam_role" "deploy" {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
           # 저장소 OIDC 설정이 불변 subject 를 쓰면 sub 에 조직 · 저장소 ID 가 붙는다. 이전 형식도 함께 허용한다.
+          # 롤백 workflow 는 승인이 필요한 production environment 에서만 실행된다.
           "token.actions.githubusercontent.com:sub" = [
             "${var.github_oidc_subject_prefix}:ref:refs/heads/main",
             "repo:${var.github_repository}:ref:refs/heads/main",
+            "${var.github_oidc_subject_prefix}:environment:production",
+            "repo:${var.github_repository}:environment:production",
           ]
         }
       }
@@ -141,8 +144,19 @@ resource "aws_iam_role_policy" "deploy" {
     Statement = [
       {
         Effect   = "Allow"
-        Action   = ["s3:PutObject", "s3:AbortMultipartUpload"]
+        Action   = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:GetObject"]
         Resource = "${aws_s3_bucket.artifacts.arn}/releases/*"
+      },
+      {
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket"]
+        Resource  = aws_s3_bucket.artifacts.arn
+        Condition = { StringLike = { "s3:prefix" = ["releases/*"] } }
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ec2:DescribeInstances"]
+        Resource = "*"
       },
       {
         Effect   = "Allow"
