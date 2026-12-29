@@ -1,6 +1,6 @@
 locals {
   deployment_env = "dev"
-  secret_parameters = {
+  secret_parameters = merge({
     AUTH_JWT_SECRET_BASE64     = "/team2/${local.deployment_env}/secrets/AUTH_JWT_SECRET_BASE64"
     AVATAR_SIGNING_KEY         = var.avatar_signing_key_parameter
     KAKAO_APP_ID               = "/team2/${local.deployment_env}/secrets/KAKAO_APP_ID"
@@ -10,7 +10,10 @@ locals {
     APPLE_KEY_ID               = "/team2/${local.deployment_env}/secrets/APPLE_KEY_ID"
     APPLE_PRIVATE_KEY          = "/team2/${local.deployment_env}/secrets/APPLE_PRIVATE_KEY"
     APPLE_TOKEN_ENCRYPTION_KEY = "/team2/${local.deployment_env}/secrets/APPLE_TOKEN_ENCRYPTION_KEY"
-  }
+  }, local.monitoring_secret_parameters)
+  monitoring_secret_parameters = var.enable_monitoring ? {
+    for name in local.monitoring_parameter_names : name => "/team2/${local.deployment_env}/secrets/${name}"
+  } : {}
   secret_parameter_arns = [
     for name in values(local.secret_parameters) : "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:parameter${name}"
   ]

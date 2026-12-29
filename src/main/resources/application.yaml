@@ -11,6 +11,50 @@ spring:
     multipart:
       enabled: false
 
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-},%X{spanId:-}]"
+    # 트레이싱이 켜지면 Spring 이 traceId 를 한 번 더 찍는다.
+    correlation: ""
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+        # prod 는 actuator 가 내부 포트(9100)라 배포 health 체크용으로 메인 포트에 둔다.
+        add-additional-paths: true
+      group:
+        readiness:
+          include: readinessState,db
+  metrics:
+    tags:
+      application: ${spring.application.name}
+      env: ${app.deployment-env}
+    distribution:
+      # Grafana Cloud free 지표 한도 때문에 히스토그램 구간을 고정한다.
+      slo:
+        http.server.requests: 50ms,100ms,200ms,500ms,1s,2s,5s
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      otlp:
+        # 서버에 Alloy 가 있을 때만 시작 스크립트가 켠다.
+        enabled: false
+  logging:
+    export:
+      otlp:
+        enabled: false
+  observations:
+    enable:
+      # 요청마다 보안 필터 구간이 여러 개 생긴다.
+      spring.security: false
+
 springdoc:
   writer-with-order-by-keys: true
   swagger-ui:

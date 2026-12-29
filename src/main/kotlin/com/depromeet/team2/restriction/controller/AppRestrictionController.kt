@@ -9,6 +9,8 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
+import net.logstash.logback.argument.StructuredArguments.kv
+import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -28,6 +30,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse as OpenApiResponse
 class AppRestrictionController(
     private val restrictions: AppRestrictionService,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     @GetMapping
     @Operation(summary = "내 앱 제한 목록 조회")
     fun list(principal: Principal): ResponseEntity<ApiResponse<List<AppRestrictionResponse>>> =
@@ -45,8 +49,12 @@ class AppRestrictionController(
         principal: Principal,
         @Valid @RequestBody request: CreateAppRestrictionRequest,
     ): ResponseEntity<ApiResponse<AppRestrictionResponse>> {
-        val result = restrictions.create(principal.name.toLong(), request)
-        return if (result.created) ApiResponse.created(result.restriction) else ApiResponse.ok(result.restriction)
+        val accountId = principal.name.toLong()
+        val result = restrictions.create(accountId, request)
+        val restriction = result.restriction
+        if (!result.created) return ApiResponse.ok(restriction)
+        log.info("앱 제한 등록 완료 {} {}", kv("accountId", accountId), kv("restrictionId", restriction.id))
+        return ApiResponse.created(restriction)
     }
 
     @PatchMapping("/{restrictionId}")
@@ -58,8 +66,17 @@ class AppRestrictionController(
         principal: Principal,
         @PathVariable restrictionId: Long,
         @Valid @RequestBody request: UpdateAppRestrictionRequest,
-    ): ResponseEntity<ApiResponse<AppRestrictionResponse>> =
-        ApiResponse.ok(restrictions.update(principal.name.toLong(), restrictionId, request))
+    ): ResponseEntity<ApiResponse<AppRestrictionResponse>> {
+        val accountId = principal.name.toLong()
+        val restriction = restrictions.update(accountId, restrictionId, request)
+        log.info(
+            "앱 제한 설정 변경 완료 {} {} {}",
+            kv("accountId", accountId),
+            kv("restrictionId", restrictionId),
+            kv("enabled", restriction.enabled),
+        )
+        return ApiResponse.ok(restriction)
+    }
 
     @DeleteMapping("/{restrictionId}")
     @Operation(summary = "내 앱 제한 삭제")
@@ -67,7 +84,9 @@ class AppRestrictionController(
         principal: Principal,
         @PathVariable restrictionId: Long,
     ): ResponseEntity<ApiResponse<Unit>> {
-        restrictions.delete(principal.name.toLong(), restrictionId)
+        val accountId = principal.name.toLong()
+        restrictions.delete(accountId, restrictionId)
+        log.info("앱 제한 삭제 완료 {} {}", kv("accountId", accountId), kv("restrictionId", restrictionId))
         return ApiResponse.ok()
     }
 }

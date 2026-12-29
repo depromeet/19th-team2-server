@@ -11,6 +11,8 @@ import com.depromeet.team2.auth.repository.AppleCredentialRepository
 import com.depromeet.team2.global.exception.DynamicException
 import com.depromeet.team2.member.service.MemberAccountService
 import com.depromeet.team2.member.service.MemberProfileService
+import net.logstash.logback.argument.StructuredArguments.kv
+import org.slf4j.LoggerFactory
 import org.springframework.security.oauth2.jwt.BadJwtException
 import org.springframework.security.oauth2.jwt.JwtException
 import org.springframework.stereotype.Service
@@ -30,6 +32,8 @@ class AppleLoginService(
     private val tokens: AuthTokenService,
     private val mapper: ObjectMapper,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     fun login(
         identityToken: String,
         authorizationCode: String,
@@ -40,7 +44,9 @@ class AppleLoginService(
         val accountId = accounts.findOrCreateAccountId(APPLE_LOGIN_ISSUER, appleId)
         credentials.save(accountId, appleRefreshToken)
         val hasProfile = profiles.exists(accountId)
-        return SocialLoginResponse(tokens.issue(accountId), hasProfile)
+        val response = SocialLoginResponse(tokens.issue(accountId), hasProfile)
+        log.info("Apple 로그인 완료 {} {}", kv("accountId", accountId), kv("hasProfile", hasProfile))
+        return response
     }
 
     private fun verify(identityToken: String): String =

@@ -24,7 +24,10 @@
 | 개발 환경 · 기술 스택 · 설정 · 환경 변수 | [docs/development.md](docs/development.md) |
 | 패키지 구조 · 레이어 · 도메인 경계 | [docs/architecture.md](docs/architecture.md) |
 | 코드 작성 (Kotlin · Spring · JPA 규칙) | [docs/conventions/code.md](docs/conventions/code.md) |
+| 로그 남기기 (레벨 기준 · MDC · 출력 형식) | [docs/logging.md](docs/logging.md) |
+| 지표 · 로그 수집, 알림 룰 | [docs/monitoring.md](docs/monitoring.md) |
 | 브랜치 · 커밋 · PR | [docs/conventions/git.md](docs/conventions/git.md) |
+| 운영 배포 (Release PR · 버전 · 롤백) | [docs/release.md](docs/release.md) · 스킬 `release` |
 | 도메인 목록 · 바꾸면 영향받는 도메인 | [docs/domains.yaml](docs/domains.yaml) · [docs/domain-impact.md](docs/domain-impact.md) |
 | 왜 이렇게 정했는지 · 결정 기록 | [docs/decisions/README.md](docs/decisions/README.md) |
 
@@ -48,5 +51,6 @@
 |---|---|---|
 | 팀 공유 (커밋) | `CLAUDE.md`(이 문서를 import) · `.claude/settings.json` | `AGENTS.md`(이 문서) |
 | 개인 (커밋 안 함) | `CLAUDE.local.md` · `.claude/settings.local.json` · `~/.claude/` | `~/.codex/` |
+| 스킬 (커밋) | `.claude/skills/` (`.agents/skills/` 링크) | `.agents/skills/` |
 
-팀 규칙은 이 문서와 `docs/` 에만 씁니다. 도구별 파일에 규칙을 복사하지 않습니다.
+팀 규칙은 이 문서와 `docs/` 에만 씁니다. 도구별 파일에 규칙을 복사하지 않습니다. 스킬은 `.agents/skills/` 에 한 벌만 두고 규칙은 `docs/` 를 가리킵니다.

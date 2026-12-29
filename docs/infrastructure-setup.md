@@ -342,7 +342,7 @@ aws --profile team2-dev --region ap-northeast-2 ssm describe-parameters \
 ```
 
 등록 후 앱이 시작될 때 자동으로 읽습니다. 기존 서비스에 설정한 `AUTH_JWT_SECRET_BASE64` 값이 남아 있다면 파라미터를 등록하고 배포 성공을 확인한 뒤 해당 systemd 설정을 제거합니다.
-값을 갱신할 때도 같은 파라미터의 버전을 업데이트하고 Session Manager에서 `sudo systemctl restart team2-server`를 실행한 뒤 `curl --fail http://127.0.0.1:8080/actuator/health`로 확인합니다. CloudFront 개인 키 교체 시 대응하는 공개 키를 먼저 신뢰 키 그룹에 추가하고 서비스에 설정합니다.
+값을 갱신할 때도 같은 파라미터의 버전을 업데이트하고 Session Manager에서 `sudo systemctl restart team2-server`를 실행한 뒤 `curl --fail http://127.0.0.1:8080/readyz`로 확인합니다. CloudFront 개인 키 교체 시 대응하는 공개 키를 먼저 신뢰 키 그룹에 추가하고 서비스에 설정합니다.
 
 ### 앱 설정
 
@@ -375,7 +375,17 @@ python3 scripts/infra/configure_terraform_roles.py \
 
 AWS Access Key·DB 비밀번호·SSH 키·서명 개인 키는 GitHub Variables에 넣지 않습니다. 이미 구축한 환경이라면 기존 설정과 State가 일치하는지 먼저 plan의 변경 내역을 확인합니다. `TF_DEV_TFVARS`에는 `aws_account_id`와 필요한 입력을 포함하고 `existing_github_oidc_provider_arn`은 기존 State의 provider 관리 여부에 맞춥니다.
 
-원본 저장소의 develop/main 대상 PR에서 실제 Terraform plan을 확인합니다. `main` 병합 후 CI가 통과하면 Terraform apply와 앱 배포가 연속 실행됩니다. 수동 실행은 **Run workflow → main**에서 가능합니다. Apply 이후 EC2 ID, 배포 역할, 버킷, SSM 문서와 API URL은 Terraform의 `github_variables` 출력에서 전달되므로 별도 갱신이 필요 없습니다.
+원본 저장소의 develop/main 대상 PR에서 실제 Terraform plan을 확인합니다. `main` 병합 후 CI가 통과하면 Terraform apply와 앱 배포가 연속 실행됩니다. 수동 실행은 **Run workflow → main**에서 가능합니다. Apply 이후 EC2 ID, 배포 역할, 버킷, SSM 문서와 API URL은 Terraform의 `github_variables` 출력에서 전달되므로 배포에는 별도 갱신이 필요 없습니다.
+
+롤백 workflow 는 Terraform 을 실행하지 않으므로 같은 값을 GitHub Variables 에서 읽습니다. 첫 apply 후 출력값으로 `DEV_DEPLOY_ROLE_ARN` · `DEV_ARTIFACT_BUCKET` · `DEV_SSM_DOCUMENT_NAME` · `DEV_API_URL` 을 등록하고, 이 값이 바뀌는 인프라 변경 뒤에는 다시 맞춥니다. EC2 는 태그로 찾으므로 `DEV_EC2_INSTANCE_ID` 는 필요 없습니다.
+
+```bash
+terraform -chdir=infra/dev output -json github_variables > /tmp/team2-github-variables.json
+for name in DEV_DEPLOY_ROLE_ARN DEV_ARTIFACT_BUCKET DEV_SSM_DOCUMENT_NAME DEV_API_URL; do
+  gh variable set "$name" --body "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' /tmp/team2-github-variables.json "$name")"
+done
+rm /tmp/team2-github-variables.json
+```
 
 Actions에서 `App CI`·`Terraform and deployment checks`·`Terraform Plan and Apply`·`Deploy via SSM`의 성공을 확인합니다.
 배포 성공에는 EC2 내부 health 확인이 포함됩니다. 브랜치 보호의 필수 검사에는 `App CI`와 `Terraform and deployment checks`를 등록합니다.
@@ -406,3 +416,7 @@ terraform -chdir=infra/dev init -backend-config=backend.hcl -lockfile=readonly
 이후의 일반 변경 작업은 [GitHub Actions 배포 절차](#github-variables-등록첫-배포)를 따릅니다. 로컬에서 확인하려면 [로컬 변경 반영 순서](infrastructure.md#로컬에서-인프라-변경-반영)를 참고합니다.
 
 기존 환경을 Parameter Store 기반으로 전환하는 경우 EC2 시작 설정이 변경되어 EC2가 교체될 수 있습니다. 기존 서명 키와 필요한 비밀값을 등록하고 Terraform plan을 검토한 후 적용합니다. 새 EC2에 대한 JAR 배포는 main의 Apply가 성공한 뒤 이어집니다.
+
+## 8. 모니터링 연결
+
+Grafana Cloud 스택 생성, 토큰 등록, `enable_monitoring` 설정, 알림 룰 적용은 [모니터링](monitoring.md#grafana-cloud-연결) 문서를 따릅니다. 모니터링을 켜면 EC2 가 교체되고 main 의 CD 가 새 EC2 에 다시 배포합니다.

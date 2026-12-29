@@ -127,10 +127,13 @@ class DispatchTest(unittest.TestCase):
             patch.object(dispatch, "aws", return_value={"Account": "123456789012"}) as aws_call,
             patch.object(dispatch.subprocess, "run"),
             patch.object(dispatch, "is_current_main", return_value=False),
+            tempfile.NamedTemporaryFile("r") as output,
         ):
+            os.environ["GITHUB_OUTPUT"] = output.name
             dispatch.main()
             self.assertEqual(aws_call.call_count, 1)
             self.assertEqual(aws_call.call_args.args, ("sts", "get-caller-identity"))
+            self.assertNotIn("deployed=true", output.read())
 
     def test_successful_apply_deploys_even_if_main_advances(self):
         sha = "a" * 40
@@ -152,8 +155,11 @@ class DispatchTest(unittest.TestCase):
             patch.object(dispatch, "is_current_main", return_value=False) as current_main,
             patch.object(dispatch, "send_deployment_command", return_value="command") as send,
             patch.object(dispatch, "wait_for_command") as wait,
+            tempfile.NamedTemporaryFile("r") as output,
         ):
+            os.environ["GITHUB_OUTPUT"] = output.name
             dispatch.main()
+            self.assertIn("deployed=true", output.read())
             current_main.assert_not_called()
             send.assert_called_once_with(values["DEV_EC2_INSTANCE_ID"], f"releases/{sha}/100-1", "b" * 64, sha)
             wait.assert_called_once_with("command", values["DEV_EC2_INSTANCE_ID"])
@@ -268,6 +274,17 @@ class ServerStartTest(unittest.TestCase):
             self.assertEqual(jvm_environment["AUTH_JWT_ISSUER"], environment["AUTH_JWT_ISSUER"])
             for name, value in self.avatar_config.items():
                 self.assertEqual(jvm_environment[name], value)
+
+    def test_traces_are_exported_only_when_monitoring_is_enabled(self):
+        config = {"frontend_origin": "https://front.test"}
+        self.assertNotIn("management", launcher.application_settings(config))
+        self.assertNotIn("management", launcher.application_settings({**config, "monitoring_enabled": False}))
+        management = launcher.application_settings({**config, "monitoring_enabled": True})["management"]
+        self.assertTrue(management["tracing"]["export"]["otlp"]["enabled"])
+        self.assertEqual(
+            management["opentelemetry"]["tracing"]["export"]["otlp"]["endpoint"],
+            "http://127.0.0.1:4318/v1/traces",
+        )
 
     def test_disabled_avatar_configuration_does_not_require_other_parameters(self):
         result = SimpleNamespace(stdout=json.dumps({"Parameters": [
