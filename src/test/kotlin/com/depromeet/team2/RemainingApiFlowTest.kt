@@ -1,10 +1,17 @@
 package com.depromeet.team2
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.depromeet.team2.global.exception.GlobalExceptionHandler
 import com.depromeet.team2.member.dto.PresignedAvatarUpload
 import com.depromeet.team2.member.service.MemberAvatarService
+import com.depromeet.team2.member.service.MemberProfileService
 import com.depromeet.team2.member.storage.AvatarJpeg
 import com.depromeet.team2.member.storage.AvatarStorage
 import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
@@ -47,6 +54,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.imageio.ImageIO
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @SpringBootTest(properties = ["APP_DEPLOYMENT_ENV=test"])
@@ -368,6 +376,46 @@ class RemainingApiFlowTest {
         assertEquals(defaults.path(0).path("avatarUrl").asString(), default.path("avatarUrl").asString())
         assertTrue(default.path("avatarUrlExpiresAt").isNull)
         assertFalse(nextId in storage.files.keys)
+    }
+
+    @Test
+    fun `사진 확정은 저장소 오류와 최초 확정을 각각 한 번 기록한다`() {
+        val token = login()
+        val photo = jpeg()
+        val uploadId = UUID.fromString(issueUpload(token, photo).path("uploadId").asString())
+        storage.uploadFromDevice(uploadId, photo)
+
+        val loggers =
+            listOf(
+                GlobalExceptionHandler::class.java,
+                MemberAvatarService::class.java,
+                MemberProfileService::class.java,
+            ).map { LoggerFactory.getLogger(it) as Logger }
+        val events = ListAppender<ILoggingEvent>()
+        events.start()
+        loggers.forEach { it.addAppender(events) }
+        try {
+            storage.failNextVerification.set(true)
+            assertEquals(
+                "MEMBER_AVATAR_STORAGE_UNAVAILABLE",
+                completeUpload(token, uploadId, 503).path("code").asString(),
+            )
+            val failure = events.list.single()
+            assertEquals(Level.ERROR, failure.level)
+            assertTrue(failure.formattedMessage.contains("프로필 사진 업로드 확인 실패 type=SdkClientException"))
+            assertNull(failure.throwableProxy.cause)
+
+            events.list.clear()
+            completeUpload(token, uploadId)
+            completeUpload(token, uploadId)
+            val success = events.list.single()
+            assertEquals(Level.INFO, success.level)
+            assertTrue(success.formattedMessage.startsWith("프로필 사진 업로드 확정 완료 "))
+            assertTrue(success.formattedMessage.contains("uploadId=$uploadId"))
+        } finally {
+            loggers.forEach { it.detachAppender(events) }
+            events.stop()
+        }
     }
 
     @Test

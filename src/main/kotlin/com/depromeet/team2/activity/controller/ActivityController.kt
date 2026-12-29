@@ -9,6 +9,8 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
+import net.logstash.logback.argument.StructuredArguments.kv
+import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
@@ -26,6 +28,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse as OpenApiResponse
 class ActivityController(
     private val activities: ActivityService,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     @PostMapping("/mission-attempts")
     @Operation(
         summary = "미션 수행 결과 기록",
@@ -38,7 +42,16 @@ class ActivityController(
         principal: Principal,
         @RequestBody request: MissionAttempt,
     ): ResponseEntity<ApiResponse<MissionAttempt>> {
-        val result = activities.recordMission(principal.name.toLong(), request)
+        val accountId = principal.name.toLong()
+        val result = activities.recordMission(accountId, request)
+        if (log.isDebugEnabled) {
+            log.debug(
+                "미션 수행 기록 처리 완료 {} {} {}",
+                kv("accountId", accountId),
+                kv("attemptId", result.attempt.attemptId),
+                kv("created", result.created),
+            )
+        }
         return if (result.created) ApiResponse.created(result.attempt) else ApiResponse.ok(result.attempt)
     }
 
@@ -54,7 +67,16 @@ class ActivityController(
         principal: Principal,
         @RequestBody request: AppStopAttempt,
     ): ResponseEntity<ApiResponse<AppStopAttempt>> {
-        val result = activities.recordAppStop(principal.name.toLong(), request)
+        val accountId = principal.name.toLong()
+        val result = activities.recordAppStop(accountId, request)
+        if (log.isDebugEnabled) {
+            log.debug(
+                "앱 멈추기 기록 처리 완료 {} {} {}",
+                kv("accountId", accountId),
+                kv("attemptId", result.attempt.attemptId),
+                kv("created", result.created),
+            )
+        }
         return if (result.created) ApiResponse.created(result.attempt) else ApiResponse.ok(result.attempt)
     }
 

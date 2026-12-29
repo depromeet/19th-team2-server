@@ -1,6 +1,7 @@
 package com.depromeet.team2.member.service
 
 import com.depromeet.team2.global.config.UTC_TIME_ZONE_ID
+import com.depromeet.team2.global.exception.DynamicException
 import com.depromeet.team2.member.config.DefaultAvatarCatalog
 import com.depromeet.team2.member.dto.AvatarAccess
 import com.depromeet.team2.member.dto.AvatarUpload
@@ -10,10 +11,12 @@ import com.depromeet.team2.member.dto.PresignedAvatarUpload
 import com.depromeet.team2.member.exception.MemberAvatarStorageUnavailableException
 import com.depromeet.team2.member.exception.MemberAvatarUploadMismatchException
 import com.depromeet.team2.member.exception.MemberAvatarUploadNotReadyException
+import com.depromeet.team2.member.exception.MemberErrorCode.MEMBER_AVATAR_STORAGE_UNAVAILABLE
 import com.depromeet.team2.member.repository.AvatarUploadRepository
 import com.depromeet.team2.member.repository.MemberProfileRepository
 import com.depromeet.team2.member.storage.AvatarJpeg
 import com.depromeet.team2.member.storage.AvatarStorage
+import net.logstash.logback.argument.StructuredArguments.kv
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.scheduling.annotation.Scheduled
@@ -52,8 +55,7 @@ class MemberAvatarService(
         try {
             storage().presignUpload(id, request.contentLength, request.checksumSha256, Duration.ofMinutes(5))
         } catch (error: SdkException) {
-            log.warn("프로필 사진 업로드 URL 발급 실패 type={}", error.javaClass.simpleName)
-            throw MemberAvatarStorageUnavailableException
+            throw storageUnavailable("프로필 사진 업로드 URL 발급 실패", error)
         }
 
     fun verifyUpload(upload: AvatarUpload) {
@@ -66,8 +68,7 @@ class MemberAvatarService(
             val header = storage.readJpegHeader(upload.id) ?: throw MemberAvatarUploadNotReadyException
             AvatarJpeg.validateHeader(header)
         } catch (error: SdkException) {
-            log.warn("프로필 사진 업로드 확인 실패 type={}", error.javaClass.simpleName)
-            throw MemberAvatarStorageUnavailableException
+            throw storageUnavailable("프로필 사진 업로드 확인 실패", error)
         }
     }
 
@@ -99,11 +100,18 @@ class MemberAvatarService(
                 if (!profiles.existsByAvatarId(uploadedAvatarId(id))) deleteIfPossible(storage, id)
             }
         } catch (error: SdkException) {
-            log.warn("프로필 사진 정리 대상 조회 실패 type={}", error.javaClass.simpleName)
+            log.warn("프로필 사진 정리 대상 조회 실패 {}", kv("exceptionType", error.javaClass.simpleName))
         }
     }
 
     private fun storage(): AvatarStorage = storageProvider.ifAvailable ?: throw MemberAvatarStorageUnavailableException
+
+    private fun storageUnavailable(
+        detail: String,
+        error: SdkException,
+    ): DynamicException =
+        // SDK 예외 메시지에 요청 정보가 포함될 수 있으므로 실패 단계와 예외 종류만 전달한다.
+        DynamicException(MEMBER_AVATAR_STORAGE_UNAVAILABLE, "$detail type=${error.javaClass.simpleName}")
 
     private fun deleteIfPossible(
         storage: AvatarStorage,
@@ -112,7 +120,7 @@ class MemberAvatarService(
         try {
             storage.delete(id)
         } catch (error: RuntimeException) {
-            log.warn("프로필 사진 삭제 실패 type={}", error.javaClass.simpleName)
+            log.warn("프로필 사진 삭제 실패 {} {}", kv("uploadId", id), kv("exceptionType", error.javaClass.simpleName))
         }
     }
 

@@ -16,6 +16,8 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
+import net.logstash.logback.argument.StructuredArguments.kv
+import org.slf4j.LoggerFactory
 import org.springframework.http.CacheControl
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -38,6 +40,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse as OpenApiResponse
 class MemberProfileController(
     private val profiles: MemberProfileService,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     @GetMapping
     @Operation(summary = "내 프로필 조회")
     fun get(principal: Principal): ResponseEntity<ApiResponse<MemberProfileResponse>> =
@@ -76,7 +80,9 @@ class MemberProfileController(
         principal: Principal,
         @Valid @RequestBody request: CreateMemberProfileRequest,
     ): ResponseEntity<ApiResponse<MemberProfileResponse>> {
-        val result = profiles.create(principal.name.toLong(), request)
+        val accountId = principal.name.toLong()
+        val result = profiles.create(accountId, request)
+        if (result.created) log.info("프로필 생성 완료 {}", kv("accountId", accountId))
         return profileResponse(result.profile, if (result.created) SuccessCode.CREATED else SuccessCode.OK)
     }
 
@@ -85,8 +91,12 @@ class MemberProfileController(
     fun update(
         principal: Principal,
         @Valid @RequestBody request: UpdateMemberProfileRequest,
-    ): ResponseEntity<ApiResponse<MemberProfileResponse>> =
-        profileResponse(profiles.update(principal.name.toLong(), request))
+    ): ResponseEntity<ApiResponse<MemberProfileResponse>> {
+        val accountId = principal.name.toLong()
+        val profile = profiles.update(accountId, request)
+        log.info("프로필 수정 완료 {}", kv("accountId", accountId))
+        return profileResponse(profile)
+    }
 
     @PostMapping("/avatar/uploads", consumes = [MediaType.APPLICATION_JSON_VALUE])
     @Operation(
