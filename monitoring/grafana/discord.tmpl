@@ -1,0 +1,31 @@
+{{ define "pauz.time" -}}
+{{ . | tz "UTC" | date "2006-01-02T15:04:05Z07:00" }} ({{ . | tz "Asia/Seoul" | date "2006-01-02 15:04:05" }} KST)
+{{- end }}
+
+{{ define "pauz.title" -}}
+{{ if eq .Status "resolved" }}[Resolved]{{ else if eq .CommonLabels.severity "critical" }}[Critical]{{ else }}[Warning]{{ end }}
+{{- if eq (len .Alerts) 1 }} {{ (index .Alerts 0).Labels.alertname }}{{ else }} 알림 {{ len .Alerts }}건{{ end }}
+{{- end }}
+
+{{ define "pauz.alert" -}}
+{{ if eq .Status "resolved" -}}
+- 시작: {{ template "pauz.time" .StartsAt }}
+- 해결: {{ template "pauz.time" .EndsAt }}
+{{- else -}}
+{{ .Annotations.summary }}
+- 값: {{ if .Annotations.grafana_state_reason }}없음{{ else }}{{ printf "%.3g" .Values.A }}{{ end }}
+- 시작: {{ template "pauz.time" .StartsAt }}
+- 조치: {{ .Annotations.runbook }}
+[룰 보기]({{ .GeneratorURL }}) | [알림 끄기]({{ .SilenceURL }})
+{{- end }}
+{{- end }}
+
+{{/* Discord 는 title 을 본문 아래 박스에 넣으므로 본문 첫 줄에 제목을 한 번 더 둔다. */}}
+{{ define "pauz.message" -}}
+**{{ template "pauz.title" . }}**
+{{ $many := gt (len .Alerts) 1 -}}
+{{ range $index, $alert := .Alerts }}{{ if $index }}
+
+{{ end }}{{ if $many }}**{{ $alert.Labels.alertname }}**
+{{ end }}{{ template "pauz.alert" $alert }}{{ end }}
+{{- end }}

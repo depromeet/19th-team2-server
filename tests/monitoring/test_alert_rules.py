@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import json
+import re
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -83,6 +84,12 @@ class AlertRulesTest(unittest.TestCase):
         for url in ("http://discord.com/api/webhooks/1/a", "https://example.com/api/webhooks/1/a", "REPLACE_ME"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 alerts.build_contact_point(notification, url)
+
+    def test_contact_point_uses_templates_defined_in_the_discord_template_file(self):
+        point = alerts.build_contact_point(self.definition["notification"], "https://discord.com/api/webhooks/123/abc")
+        defined = set(re.findall(r'{{ define "([^"]+)"', alerts.TEMPLATE_FILE.read_text(encoding="utf-8")))
+        used = {re.fullmatch(r'{{ template "([^"]+)" \. }}', point["settings"][key]).group(1) for key in ("title", "message")}
+        self.assertLessEqual(used, defined)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 
 Uses the Grafana alerting provisioning API, so rules applied here are read-only in the Grafana UI.
 Change the JSON file and run this script again instead of editing rules in the UI.
-With DISCORD_WEBHOOK_URL it also creates the Discord contact point and routes service=pauz alerts to it.
+With DISCORD_WEBHOOK_URL it also uploads the Discord message template (discord.tmpl),
+creates the Discord contact point and routes service=pauz alerts to it.
 
   GRAFANA_URL=https://<stack>.grafana.net GRAFANA_TOKEN=<service account token> \\
     [DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...] \\
@@ -21,6 +22,8 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 RULES_FILE = Path(__file__).resolve().parents[2] / "monitoring" / "grafana" / "alert-rules.json"
+TEMPLATE_FILE = RULES_FILE.parent / "discord.tmpl"
+TEMPLATE_NAME = "pauz-discord"
 DATASOURCES = {
     "prometheus": os.environ.get("GRAFANA_PROMETHEUS_UID", "grafanacloud-prom"),
     "loki": os.environ.get("GRAFANA_LOKI_UID", "grafanacloud-logs"),
@@ -103,7 +106,8 @@ def build_contact_point(notification, webhook_url):
     if not DISCORD_WEBHOOK.fullmatch(webhook_url):
         raise ValueError("DISCORD_WEBHOOK_URL must be a Discord webhook URL.")
     name = notification["contactPoint"]
-    return {"uid": name, "name": name, "type": "discord", "settings": {"url": webhook_url}, "disableResolveMessage": False}
+    settings = {"url": webhook_url, "title": '{{ template "pauz.title" . }}', "message": '{{ template "pauz.message" . }}'}
+    return {"uid": name, "name": name, "type": "discord", "settings": settings, "disableResolveMessage": False}
 
 
 def build_route(notification):
@@ -168,6 +172,8 @@ def main():
     if contact_point is None:
         print("DISCORD_WEBHOOK_URL is not set, so the contact point and notification policy are unchanged.")
         return
+    template = TEMPLATE_FILE.read_text(encoding="utf-8")
+    request(base_url, token, "PUT", f"/api/v1/provisioning/templates/{TEMPLATE_NAME}", {"template": template})
     try:
         request(base_url, token, "PUT", f"/api/v1/provisioning/contact-points/{quote(contact_point['uid'])}", contact_point)
     except HTTPError as error:

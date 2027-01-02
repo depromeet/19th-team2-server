@@ -176,6 +176,13 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
 
 같은 알림은 `alertname` 으로 묶습니다. 해결되면 해결 메시지도 보냅니다.
 
+메시지 형식은 `monitoring/grafana/discord.tmpl` 에 있고, 적용 스크립트가 Grafana 알림 템플릿 `pauz-discord` 로 올립니다.
+
+- 제목: `[Critical]`, `[Warning]`, `[Resolved]` 뒤에 룰 이름. 여러 알림이 묶이면 `알림 N건`
+- 본문: 룰의 `summary`, 값, 시작 시각, `runbook`, 룰 보기와 알림 끄기(Silence) 링크. 해결 메시지는 시작과 해결 시각만 보냅니다.
+- 시각: 서버와 로그가 UTC 라 `2027-01-02T06:21:07Z (2027-01-02 15:21:07 KST)` 처럼 UTC 와 KST 를 함께 적습니다. 시작 시각은 룰이 처음 이상을 본 평가 시각이라 실제 장애와 최대 1분 차이 납니다.
+- 값이 `없음` 이면 데이터가 들어오지 않아(NoData) 울린 알림입니다.
+
 webhook 주소는 비밀값이라 커밋하지 않고 Parameter Store 에 둡니다. Discord 채널의 **설정 → 연동 → 웹후크** 에서 만든 주소를 넣습니다.
 
 ```bash

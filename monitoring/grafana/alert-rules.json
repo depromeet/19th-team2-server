@@ -28,8 +28,8 @@
             "value": 0.5
           },
           "noData": "OK",
-          "summary": "외부에서 https://api.pauz.cloud/readyz 호출이 절반 넘게 실패합니다. EC2 · Caddy · 인증서 · DNS · DB 중 하나가 문제입니다.",
-          "runbook": "Synthetic Monitoring 의 실패 로그로 응답 코드 · 시간 초과를 보고, EC2 상태와 systemctl status caddy team2-server 를 확인합니다."
+          "summary": "외부에서 https://api.pauz.cloud/readyz 호출이 절반 넘게 실패합니다. EC2, Caddy, 인증서, DNS, DB 중 하나가 문제입니다.",
+          "runbook": "Synthetic Monitoring 의 실패 로그로 응답 코드, 시간 초과를 보고 EC2 상태와 systemctl status caddy team2-server 를 확인합니다."
         },
         {
           "uid": "pauz-api-check-no-data",
@@ -58,7 +58,7 @@
             "value": 1
           },
           "noData": "Alerting",
-          "summary": "10분 넘게 서버 지표가 들어오지 않습니다. EC2 · Alloy 가 멈췄거나 Grafana Cloud 로 보내지 못하고 있습니다.",
+          "summary": "10분 넘게 서버 지표가 들어오지 않습니다. EC2나 Alloy 가 멈췄거나 Grafana Cloud 로 보내지 못하고 있습니다.",
           "runbook": "EC2 상태와 systemctl status alloy team2-server 를 확인합니다."
         },
         {
