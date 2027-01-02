@@ -1,0 +1,36 @@
+{{ define "pauz.time" -}}
+{{ . | tz "UTC" | date "2006-01-02T15:04:05Z07:00" }} ({{ . | tz "Asia/Seoul" | date "2006-01-02 15:04:05" }} KST)
+{{- end }}
+
+{{/* 쿼리 오류(DatasourceError)는 alertname 이 바뀌고 원래 룰 이름이 rulename 에 남는다. */}}
+{{ define "pauz.name" -}}
+{{ or .Labels.rulename .Labels.alertname }}
+{{- end }}
+
+{{ define "pauz.title" -}}
+{{ if eq .Status "resolved" }}[Resolved]{{ else if eq .CommonLabels.severity "critical" }}[Critical]{{ else }}[Warning]{{ end }}
+{{- if eq (len .Alerts) 1 }} {{ template "pauz.name" (index .Alerts 0) }}{{ else }} 알림 {{ len .Alerts }}건{{ end }}
+{{- end }}
+
+{{ define "pauz.alert" -}}
+{{ if eq .Status "resolved" -}}
+- 시작: {{ template "pauz.time" .StartsAt }}
+- 해결: {{ template "pauz.time" .EndsAt }}
+{{- else -}}
+{{ .Annotations.summary }}
+- 값: {{ or .Annotations.grafana_state_reason (printf "%.3g" .Values.A) }}
+- 시작: {{ template "pauz.time" .StartsAt }}
+- 조치: {{ .Annotations.runbook }}
+[룰 보기]({{ .GeneratorURL }}) | [알림 끄기]({{ .SilenceURL }})
+{{- end }}
+{{- end }}
+
+{{/* Discord 는 title 을 본문 아래 박스에 넣으므로 본문 첫 줄에 제목을 한 번 더 둔다. */}}
+{{ define "pauz.message" -}}
+**{{ template "pauz.title" . }}**
+{{ $many := gt (len .Alerts) 1 -}}
+{{ range $index, $alert := .Alerts }}{{ if $index }}
+
+{{ end }}{{ if $many }}**{{ template "pauz.name" $alert }}**
+{{ end }}{{ template "pauz.alert" $alert }}{{ end }}
+{{- end }}

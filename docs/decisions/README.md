@@ -50,4 +50,5 @@
 | 2026-12-26 | 모니터링은 메인 EC2 의 Grafana Alloy 가 앱 지표 · journald 로그 · OTLP trace 를 Grafana Cloud(free, pauz 전용 스택)로 push. Alloy 는 user data 로 설치하고, Grafana Cloud 주소 · 사용자 ID · 토큰은 Parameter Store 에서 시작할 때 읽음 | 별도 모니터링 서버 없이 free 한도 안에서 운영. 서버 인바운드 포트를 열지 않음. 설치는 기존 부팅 방식과 같게 두고, 연결값은 Parameter Store 에 둬서 바꿀 때 EC2 교체 없이 재시작으로 반영. 수집 설정 변경이 잦아지면 SSM Association 으로 옮김. [모니터링](../monitoring.md) | 확정 |
 | 2026-12-26 | `prod` 의 actuator 는 `127.0.0.1:9100` 관리 포트로 분리하고, 배포 health 체크는 메인 포트 `/readyz`(readiness + DB) 사용 | Caddy 가 8080 전체를 외부로 넘겨 지표가 공개되는 것을 막음 | 확정 |
 | 2026-12-26 | 알림은 저장소의 룰 파일을 Grafana 프로비저닝 API 로 적용하고, 데이터가 10분 이상 끊기면 "메인 서버 응답 없음" 으로 알림. 나머지 룰은 NoData 를 정상으로 봄 | 룰 변경 이력을 코드로 남기고, 서버 · 수집기 장애를 한 룰로 알려 중복 알림을 막음 | 확정 |
+| 2026-12-27 | 알림 채널은 Discord. webhook 주소는 Parameter Store 에 두고, 적용 스크립트가 연락처와 `service=pauz` 알림 경로를 룰과 함께 프로비저닝 | 팀 소통 채널이 Discord 이고, 채널 설정도 룰처럼 코드로 남김 | 확정 |
 | 2026-12-26 | 서버 정상 여부는 Grafana Cloud Synthetic Monitoring 이 외부에서 `/readyz` 를 1분마다 호출해 판단하고, 지표는 push 로 보냄 | 사용자와 같은 경로로 EC2 · Caddy · 인증서 · DNS · DB 장애를 알 수 있음(장애 후 약 4~5분). Grafana Cloud 가 지표를 직접 수집하는 방식은 지표 경로를 외부에 공개해야 하고 서버 장애 판단도 덜 정확함 | 확정 |
