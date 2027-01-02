@@ -77,6 +77,12 @@ class AlertRulesTest(unittest.TestCase):
         self.assertEqual(policy["routes"], [route, other])
         self.assertEqual(alerts.with_route({"receiver": "grafana-default-email"}, route)["routes"], [route])
 
+    def test_policy_refuses_to_drop_a_separate_route_that_also_matches_pauz(self):
+        route = alerts.build_route(self.definition["notification"])
+        composite = {"receiver": "oncall", "object_matchers": [["service", "=", "pauz"], ["env", "=", "prod"]]}
+        with self.assertRaises(ValueError):
+            alerts.with_route({"receiver": "grafana-default-email", "routes": [composite]}, route)
+
     def test_contact_point_accepts_only_discord_webhooks(self):
         notification = self.definition["notification"]
         point = alerts.build_contact_point(notification, "https://discord.com/api/webhooks/123/abc_DEF-1")

@@ -128,7 +128,11 @@ def build_route(notification):
 
 
 def with_route(policy, route):
-    others = [child for child in policy.get("routes") or [] if SERVICE_MATCHER not in (child.get("object_matchers") or [])]
+    # 이 스크립트의 경로는 matcher 가 service=pauz 하나뿐이다. 다른 matcher 와 묶인 경로는 사람이 따로 둔 것이라 지우지 않는다.
+    routes = policy.get("routes") or []
+    others = [child for child in routes if (child.get("object_matchers") or []) != [SERVICE_MATCHER]]
+    if any(SERVICE_MATCHER in (child.get("object_matchers") or []) for child in others):
+        raise ValueError("The notification policy has another route matching service=pauz. Remove or merge it first.")
     return {**policy, "routes": [route, *others]}
 
 
@@ -163,6 +167,8 @@ def main():
     base_url, token = os.environ.get("GRAFANA_URL", ""), os.environ.get("GRAFANA_TOKEN", "")
     if not re.fullmatch(r"https://[a-z0-9-]+\.grafana\.net/?", base_url) or not token:
         sys.exit("Set GRAFANA_URL (https://<stack>.grafana.net) and GRAFANA_TOKEN.")
+    # 알림 정책 충돌은 룰을 바꾸기 전에 확인해 반쯤 적용된 상태를 남기지 않는다.
+    policy = with_route(request(base_url, token, "GET", "/api/v1/provisioning/policies"), route) if contact_point else None
     folder = definition["folder"]
     ensure_folder(base_url, token, folder)
     for group in groups:
@@ -180,10 +186,12 @@ def main():
         if error.code not in (400, 404):
             raise
         request(base_url, token, "POST", "/api/v1/provisioning/contact-points", contact_point)
-    policy = request(base_url, token, "GET", "/api/v1/provisioning/policies")
-    request(base_url, token, "PUT", "/api/v1/provisioning/policies", with_route(policy, route))
+    request(base_url, token, "PUT", "/api/v1/provisioning/policies", policy)
     print(f"Routed service=pauz alerts to {contact_point['name']}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as error:
+        sys.exit(str(error))
