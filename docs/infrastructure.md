@@ -125,6 +125,7 @@ RDS 관리 계정 비밀번호는 RDS의 관리형 기능을 통해 Secrets Mana
 | `.github/workflows/rollback.yml`, `scripts/deploy/rollback.py` | 승인된 `production` environment 에서 지정한 Release 의 JAR 을 S3 에서 찾아 지금 EC2 에 다시 배포 · health 확인 ([릴리스](release.md#롤백)) |
 | `scripts/monitoring/apply_grafana_alerts.py` | `monitoring/grafana/alert-rules.json`의 알림 룰을 Grafana Cloud에 적용 |
 | `scripts/monitoring/apply_synthetic_checks.py` | `monitoring/grafana/synthetic-checks.json`의 외부 health 체크를 Grafana Cloud Synthetic Monitoring에 적용 |
+| `scripts/monitoring/apply_grafana_dashboards.py` | `monitoring/grafana/dashboards/`의 대시보드를 Grafana Cloud에 적용 |
 | `scripts/deploy/server-deploy.sh`   | EC2의 JAR 다운로드·검증·교체·재시작·성공 이력 관리·명시적 복구. 파일 잠금으로 중복 실행 방지                                             |
 | `scripts/deploy/server-start.py`    | 앱 시작 시 Secrets Manager·Parameter Store 조회, DB·JWT·CORS 설정 주입, 사용자 권한을 내린 뒤 JVM 실행                                                       |
 | `infra/*/tests`                     | 실제 AWS 리소스 생성 없이 Terraform의 네트워크·DB·권한·보호 정책 검사                                                                    |

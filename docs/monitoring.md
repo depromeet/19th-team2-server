@@ -120,11 +120,35 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
      python3 scripts/monitoring/apply_synthetic_checks.py
    ```
 
-7. 확인합니다.
+7. [대시보드](#대시보드)를 적용합니다. 알림 룰과 같은 서비스 계정 토큰을 씁니다.
+
+   ```bash
+   python3 scripts/monitoring/apply_grafana_dashboards.py --dry-run   # 보낼 내용만 확인
+   GRAFANA_URL=https://<stack>.grafana.net GRAFANA_TOKEN=<서비스 계정 토큰> \
+     python3 scripts/monitoring/apply_grafana_dashboards.py
+   ```
+
+8. 확인합니다.
    - Explore (Prometheus): `up{job="pauz"}` 가 `1`
    - Explore (Loki): `{job="pauz"} | json`
    - 응답 헤더 `X-Trace-Id` 값으로 Tempo 에서 trace 검색, 같은 값으로 Loki 에서 `| json | traceId="…"`
    - 서버에서: `systemctl status alloy`, `journalctl -u alloy`
+
+## 대시보드
+
+대시보드 JSON 은 `monitoring/grafana/dashboards/` 에 있고, Grafana 의 `PAUZ` 폴더에 적용합니다.
+
+**PAUZ 서비스 개요** (`pauz-overview.json`): 평소에 띄워 두거나 알림이 오면 먼저 여는 화면입니다. 위쪽 `API` 변수로 요청 패널을 API 별로 거를 수 있고, 기본값은 `/api/` 로 시작하는 전체 API 입니다.
+
+| 유형 | 패널 |
+|---|---|
+| 트래픽 | 요청 처리량 (API 별 RPS), 상태코드별 비율 (2xx, 4xx, 5xx) |
+| 응답시간 | p50, p95, p99 추이 |
+| 자원 | JVM 힙 사용률, DB 커넥션 풀 사용률, CPU 사용률 |
+
+- 응답시간, 힙, 커넥션 풀, CPU 패널의 빨간 선은 알림 룰의 기준값입니다. 룰 기준을 바꾸면 대시보드도 같이 바꿉니다 (테스트가 둘이 같은지 확인합니다).
+- 최근 5분에 요청이 없으면 비율과 응답시간은 비어 보입니다. 계산할 요청이 없다는 뜻입니다.
+- 대시보드는 알림 룰과 달리 Grafana UI 에서 고칠 수 있지만, 적용 스크립트를 다시 실행하면 파일 내용으로 덮어씁니다. UI 에서 고친 것은 **Export → Export as JSON** 으로 내보내 파일에 반영합니다.
 
 ## 알림 룰
 
