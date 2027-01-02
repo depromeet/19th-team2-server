@@ -120,11 +120,35 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
      python3 scripts/monitoring/apply_synthetic_checks.py
    ```
 
-7. 확인합니다.
+7. [대시보드](#대시보드)를 적용합니다. 알림 룰과 같은 서비스 계정 토큰을 씁니다.
+
+   ```bash
+   python3 scripts/monitoring/apply_grafana_dashboards.py --dry-run   # 보낼 내용만 확인
+   GRAFANA_URL=https://<stack>.grafana.net GRAFANA_TOKEN=<서비스 계정 토큰> \
+     python3 scripts/monitoring/apply_grafana_dashboards.py
+   ```
+
+8. 확인합니다.
    - Explore (Prometheus): `up{job="pauz"}` 가 `1`
    - Explore (Loki): `{job="pauz"} | json`
    - 응답 헤더 `X-Trace-Id` 값으로 Tempo 에서 trace 검색, 같은 값으로 Loki 에서 `| json | traceId="…"`
    - 서버에서: `systemctl status alloy`, `journalctl -u alloy`
+
+## 대시보드
+
+대시보드 JSON 은 `monitoring/grafana/dashboards/` 에 있고, Grafana 의 `PAUZ` 폴더에 적용합니다.
+
+**PAUZ 서비스 개요** (`pauz-overview.json`): 평소에 띄워 두거나 알림이 오면 먼저 여는 화면입니다. 위쪽 `API` 변수로 요청 패널을 API 별로 거를 수 있고, 기본값은 `/api/` 로 시작하는 전체 API 입니다.
+
+| 유형 | 패널 |
+|---|---|
+| 트래픽 | 요청 처리량 (API 별 RPS), 상태코드별 비율 (2xx, 4xx, 5xx) |
+| 응답시간 | p50, p95, p99 추이 |
+| 자원 | JVM 힙 사용률, DB 커넥션 풀 사용률, CPU 사용률 |
+
+- 응답시간, 힙, 커넥션 풀, CPU 패널의 빨간 선은 알림 룰의 기준값입니다. 룰 기준을 바꾸면 대시보드도 같이 바꿉니다 (테스트가 둘이 같은지 확인합니다).
+- 최근 5분에 요청이 없으면 비율과 응답시간은 비어 보입니다. 계산할 요청이 없다는 뜻입니다.
+- 대시보드는 알림 룰과 달리 Grafana UI 에서 고칠 수 있지만, 적용 스크립트를 다시 실행하면 파일 내용으로 덮어씁니다. UI 에서 고친 것은 **Export → Export as JSON** 으로 내보내 파일에 반영합니다.
 
 ## 알림 룰
 
@@ -165,6 +189,8 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
 | `for` | 조건이 이 시간만큼 연속으로 참이어야 알림 (`2m`, `10m` …) |
 | `noData` | `OK`(기본으로 사용) · `Alerting`(데이터 없음이 곧 장애일 때만) · `NoData` |
 | `severity` | `critical` · `warning` |
+| `unit` | 알림 메시지에 값을 보일 단위. `percent`(0~1 비율을 %로), `seconds`, `per_minute`, `count` |
+| `panel` | 선택. 알림 메시지의 대시보드 링크가 열 `pauz-overview` 패널 id |
 
 수정한 뒤 `python3 -m unittest discover -s tests/monitoring` 로 형식을 확인하고 적용 스크립트를 다시 실행합니다.
 
@@ -182,7 +208,7 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
 메시지 형식은 `monitoring/grafana/discord.tmpl` 에 있고, 적용 스크립트가 Grafana 알림 템플릿 `pauz-discord` 로 올립니다.
 
 - 제목: `[Critical]`, `[Warning]`, `[Resolved]` 뒤에 룰 이름. 여러 알림이 묶이면 `알림 N건`
-- 본문: 룰의 `summary`, 값, 시작 시각, `runbook`, 룰 보기와 알림 끄기(Silence) 링크. 해결 메시지는 시작과 해결 시각만 보냅니다.
+- 본문: 룰의 `summary`, 단위를 붙인 값, 기준(`condition` 과 `for`, 예: `1% 초과, 5분 지속`), 시작 시각, `runbook`, 룰 보기와 알림 끄기(Silence) 링크. 룰에 `panel` 이 있으면 알림 시각 범위로 그 패널을 여는 대시보드 링크도 붙습니다. 해결 메시지는 시작과 해결 시각만 보냅니다.
 - 시각: 서버와 로그가 UTC 라 `2027-01-02T06:21:07Z (2027-01-02 15:21:07 KST)` 처럼 UTC 와 KST 를 함께 적습니다. 시작 시각은 룰이 `for` 대기 시간을 채워 알림 상태가 된 평가 시각입니다. 실제 장애는 그 룰의 `for` 만큼 먼저 시작됐을 수 있으니, 로그는 그만큼 앞부터 봅니다.
 - 값: 값을 계산할 수 없을 때는 이유가 나옵니다. `NoData` 는 데이터가 들어오지 않은 것이고, `Error` 는 쿼리가 실패한 것입니다. 쿼리 실패 알림은 Grafana 가 이름을 `DatasourceError` 로 바꿔 보내지만 메시지에는 원래 룰 이름을 적습니다.
 

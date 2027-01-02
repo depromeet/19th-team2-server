@@ -32,6 +32,14 @@ SEVERITIES = {"critical", "warning"}
 NO_DATA_STATES = {"OK", "Alerting", "NoData"}
 QUERY_RANGE_SECONDS = 600
 SERVICE_MATCHER = ["service", "=", "pauz"]
+# 알림 메시지에 값을 단위와 함께 보이려고 룰 annotation 에서 서식을 정한다. 알림 템플릿에는 humanize 함수가 없다.
+UNITS = {
+    "percent": ("{{ humanizePercentage $values.A.Value }}", lambda value: f"{value * 100:g}%"),
+    "seconds": ("{{ humanizeDuration $values.A.Value }}", lambda value: f"{value:g}초"),
+    "per_minute": ('분당 {{ printf "%.2g" $values.A.Value }}회', lambda value: f"분당 {value:g}회"),
+    "count": ('{{ printf "%.3g" $values.A.Value }}', lambda value: f"{value:g}"),
+}
+DURATION_WORDS = {"s": "초", "m": "분", "h": "시간"}
 DISCORD_WEBHOOK = re.compile(r"https://(discord\.com|discordapp\.com)/api/webhooks/[0-9]+/[A-Za-z0-9_-]+")
 
 
@@ -48,11 +56,32 @@ def query_model(rule):
     return {"refId": "A", "expr": rule["query"], "queryType": "instant"}
 
 
-def build_rule(rule, folder_uid, group):
+def threshold_text(rule):
+    value = UNITS[rule["unit"]][1](rule["condition"]["value"])
+    direction = "초과" if rule["condition"]["type"] == "gt" else "미만"
+    number, unit = re.fullmatch(r"([0-9]+)([smh])", rule["for"]).groups()
+    return f"{value} {direction}, {number}{DURATION_WORDS[unit]} 지속"
+
+
+def build_annotations(rule, dashboard_uid):
+    annotations = {
+        "summary": rule["summary"],
+        "runbook": rule["runbook"],
+        "value": UNITS[rule["unit"]][0],
+        "threshold": threshold_text(rule),
+    }
+    if "panel" in rule:
+        annotations |= {"__dashboardUid__": dashboard_uid, "__panelId__": str(rule["panel"])}
+    return annotations
+
+
+def build_rule(rule, folder_uid, group, dashboard_uid):
     if rule["severity"] not in SEVERITIES or rule["noData"] not in NO_DATA_STATES:
         raise ValueError(f"Invalid severity or noData state: {rule['uid']}")
     if rule["datasource"] not in DATASOURCES or rule["condition"]["type"] not in ("gt", "lt"):
         raise ValueError(f"Invalid datasource or condition: {rule['uid']}")
+    if rule.get("unit") not in UNITS or not isinstance(rule.get("panel", 0), int):
+        raise ValueError(f"Invalid unit or dashboard panel: {rule['uid']}")
     duration_seconds(rule["for"])
     return {
         "uid": rule["uid"],
@@ -64,7 +93,7 @@ def build_rule(rule, folder_uid, group):
         "noDataState": rule["noData"],
         "execErrState": "Error",
         "labels": {"severity": rule["severity"], "service": "pauz"},
-        "annotations": {"summary": rule["summary"], "runbook": rule["runbook"]},
+        "annotations": build_annotations(rule, dashboard_uid),
         "data": [
             {
                 "refId": "A",
@@ -96,7 +125,7 @@ def build_groups(definition):
         {
             "title": group["name"],
             "interval": duration_seconds(group["interval"]),
-            "rules": [build_rule(rule, folder_uid, group["name"]) for rule in group["rules"]],
+            "rules": [build_rule(rule, folder_uid, group["name"], definition["dashboard"]) for rule in group["rules"]],
         }
         for group in definition["groups"]
     ]

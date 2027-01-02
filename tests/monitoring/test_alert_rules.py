@@ -43,8 +43,24 @@ class AlertRulesTest(unittest.TestCase):
         self.assertEqual(len(queries), 2)
         self.assertTrue(all(any(f'job="{job}"' in query for job in jobs) for query in queries))
 
+    def test_messages_show_the_value_with_its_unit_and_the_threshold(self):
+        rules = {rule["uid"]: rule["annotations"] for rule in self.rules()}
+        self.assertEqual(rules["pauz-5xx-rate"]["value"], "{{ humanizePercentage $values.A.Value }}")
+        self.assertEqual(rules["pauz-5xx-rate"]["threshold"], "1% 초과, 5분 지속")
+        self.assertEqual(rules["pauz-p99-latency"]["threshold"], "1초 초과, 10분 지속")
+        self.assertEqual(rules["pauz-api-unreachable"]["threshold"], "50% 미만, 2분 지속")
+
+    def test_dashboard_links_point_to_existing_panels(self):
+        dashboard = json.loads((alerts.RULES_FILE.parent / "dashboards" / f"{self.definition['dashboard']}.json").read_text())
+        panels = {str(panel["id"]) for panel in dashboard["panels"] if panel["type"] != "row"}
+        linked = [rule["annotations"] for rule in self.rules() if "__panelId__" in rule["annotations"]]
+        self.assertTrue(linked)
+        for annotations in linked:
+            self.assertEqual(annotations["__dashboardUid__"], dashboard["uid"])
+            self.assertIn(annotations["__panelId__"], panels)
+
     def test_invalid_definitions_are_rejected_before_calling_grafana(self):
-        for path, value in (("severity", "info"), ("noData", "Ignore"), ("for", "10 minutes"), ("datasource", "tempo")):
+        for path, value in (("severity", "info"), ("noData", "Ignore"), ("for", "10 minutes"), ("datasource", "tempo"), ("unit", "bytes"), ("panel", "7")):
             broken = copy.deepcopy(self.definition)
             broken["groups"][0]["rules"][0][path] = value
             with self.subTest(field=path), self.assertRaises(ValueError):
