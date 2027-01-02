@@ -189,6 +189,8 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
 | `for` | 조건이 이 시간만큼 연속으로 참이어야 알림 (`2m`, `10m` …) |
 | `noData` | `OK`(기본으로 사용) · `Alerting`(데이터 없음이 곧 장애일 때만) · `NoData` |
 | `severity` | `critical` · `warning` |
+| `unit` | 알림 메시지에 값을 보일 단위. `percent`(0~1 비율을 %로), `seconds`, `per_minute`, `count` |
+| `panel` | 선택. 알림 메시지의 대시보드 링크가 열 `pauz-overview` 패널 id |
 
 수정한 뒤 `python3 -m unittest discover -s tests/monitoring` 로 형식을 확인하고 적용 스크립트를 다시 실행합니다.
 
@@ -206,7 +208,7 @@ Grafana Cloud Synthetic Monitoring 이 사용자와 같은 경로로 `https://ap
 메시지 형식은 `monitoring/grafana/discord.tmpl` 에 있고, 적용 스크립트가 Grafana 알림 템플릿 `pauz-discord` 로 올립니다.
 
 - 제목: `[Critical]`, `[Warning]`, `[Resolved]` 뒤에 룰 이름. 여러 알림이 묶이면 `알림 N건`
-- 본문: 룰의 `summary`, 값, 시작 시각, `runbook`, 룰 보기와 알림 끄기(Silence) 링크. 해결 메시지는 시작과 해결 시각만 보냅니다.
+- 본문: 룰의 `summary`, 단위를 붙인 값, 기준(`condition` 과 `for`, 예: `1% 초과, 5분 지속`), 시작 시각, `runbook`, 룰 보기와 알림 끄기(Silence) 링크. 룰에 `panel` 이 있으면 알림 시각 범위로 그 패널을 여는 대시보드 링크도 붙습니다. 해결 메시지는 시작과 해결 시각만 보냅니다.
 - 시각: 서버와 로그가 UTC 라 `2027-01-02T06:21:07Z (2027-01-02 15:21:07 KST)` 처럼 UTC 와 KST 를 함께 적습니다. 시작 시각은 룰이 `for` 대기 시간을 채워 알림 상태가 된 평가 시각입니다. 실제 장애는 그 룰의 `for` 만큼 먼저 시작됐을 수 있으니, 로그는 그만큼 앞부터 봅니다.
 - 값: 값을 계산할 수 없을 때는 이유가 나옵니다. `NoData` 는 데이터가 들어오지 않은 것이고, `Error` 는 쿼리가 실패한 것입니다. 쿼리 실패 알림은 Grafana 가 이름을 `DatasourceError` 로 바꿔 보내지만 메시지에는 원래 룰 이름을 적습니다.
 
